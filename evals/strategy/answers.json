@@ -1,0 +1,176 @@
+{
+  "answers": {
+    "q01": {
+      "winner": "VER",
+      "winner_grid": 1
+    },
+    "q02": {
+      "second": "PIA",
+      "third": "ANT"
+    },
+    "q03": {
+      "margin_s": 13.722,
+      "winner": "ANT"
+    },
+    "q04": {
+      "second": "NOR",
+      "second_grid": 4
+    },
+    "q05": {
+      "dnf_count": 5
+    },
+    "q06": {
+      "points": 12.0,
+      "position": 4
+    },
+    "q07": {
+      "compounds": [
+        "SOFT",
+        "MEDIUM"
+      ],
+      "stop_lap": 32,
+      "stops": 1
+    },
+    "q08": {
+      "final_compound": "SOFT",
+      "stops": 3
+    },
+    "q09": {
+      "final_compound": "SOFT",
+      "stints": 5
+    },
+    "q10": {
+      "compounds": [
+        "SOFT",
+        "MEDIUM",
+        "HARD"
+      ],
+      "first_stop_lap": 15
+    },
+    "q11": {
+      "final_compound": "MEDIUM",
+      "final_stint_laps": 24
+    },
+    "q12": {
+      "longest_stint_laps": 28
+    },
+    "q13": {
+      "first_stop_lap": 11,
+      "stops": 3
+    },
+    "q14": {
+      "final_compound": "SOFT",
+      "final_stint_start": 49
+    },
+    "q15": {
+      "green_loss_s": 24.182
+    },
+    "q16": {
+      "cheapest_stop_driver": "LEC",
+      "vsc_loss_s": 17.594
+    },
+    "q17": {
+      "green_loss_s": 23.508
+    },
+    "q18": {
+      "green_loss_s": 22.019,
+      "green_stops": 35
+    },
+    "q19": {
+      "stationary_s": 2.7
+    },
+    "q20": {
+      "pit_lane_s": 23.444
+    },
+    "q21": {
+      "first_start_lap": 8,
+      "periods": 2
+    },
+    "q22": {
+      "end_lap": 13,
+      "start_lap": 10
+    },
+    "q23": {
+      "kind": "SC",
+      "start_lap": 44
+    },
+    "q24": {
+      "periods": 3
+    },
+    "q25": {
+      "end_lap": 25,
+      "start_lap": 19
+    },
+    "q26": {
+      "lec_median_s": 97.22,
+      "ver_median_s": 97.29
+    },
+    "q27": {
+      "pia_best_s": 88.07,
+      "ver_best_lap_number": 36,
+      "ver_best_s": 87.335
+    },
+    "q28": {
+      "nor_median_s": 84.496,
+      "ver_median_s": 85.073
+    },
+    "q29": {
+      "ant_pit_lane_s": 62.164,
+      "rus_pit_lane_s": 64.855
+    },
+    "q30": {
+      "lead_s": 9.501
+    },
+    "q31": {
+      "delta_s": 1.734,
+      "estimated_position": 2,
+      "plan_faster": false
+    },
+    "q32": {
+      "delta_s": 1.191,
+      "estimated_position": 1,
+      "plan_faster": false
+    },
+    "q33": {
+      "delta_s": -13.427,
+      "estimated_position": 4,
+      "plan_faster": true
+    },
+    "q34": {
+      "delta_s": -6.537,
+      "estimated_position": 1,
+      "plan_faster": true
+    },
+    "q35": {
+      "delta_s": 4.373,
+      "estimated_position": 3,
+      "plan_faster": false
+    },
+    "q36": {
+      "delta_s": 2.562,
+      "plan_faster": false
+    },
+    "q37": {
+      "delta_s": 6.748,
+      "estimated_position": 3,
+      "plan_faster": false
+    },
+    "q38": {
+      "delta_s": -9.097,
+      "plan_faster": true
+    },
+    "q39": {
+      "estimated_position": 2,
+      "plan_faster": false
+    },
+    "q40": {
+      "delta_s": 1.629,
+      "estimated_position": 3,
+      "plan_faster": false
+    }
+  },
+  "generated": "2026-12-16",
+  "question_set": "pitwall-strategy",
+  "question_set_version": 1,
+  "server": "pitwall 0.5.0"
+}

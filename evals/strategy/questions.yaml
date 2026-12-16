@@ -1,0 +1,462 @@
+# Pit Wall strategy evaluation: 40 questions about real 2026 races.
+#
+# Every fact says which Pit Wall MCP tool call gives its true value and where in the result
+# it is (see src/pitwall_agent/evals/paths.py). The expected values are NOT written here:
+#   uv run python -m pitwall_agent.evals.answer_key
+# computes them through the MCP server into answers.json. Change a question -> bump version.
+#
+# Categories: results, strategy, pit_stops, neutralisations, pace, what_if.
+
+name: pitwall-strategy
+version: 1
+description: >-
+  Strategy questions about the 2026 Formula 1 season with answers computed from Pit Wall's
+  data and strategy model. Scored on correctness, tool use and grounding.
+
+questions:
+  # --- results --------------------------------------------------------------------------------
+  - id: q01
+    category: results
+    difficulty: easy
+    race: 2026 Singapore Grand Prix
+    session_key: 11388
+    question: Who won the 2026 Singapore Grand Prix, and from which grid position did they start?
+    expected_tools: [get_results]
+    facts:
+      - {name: winner, description: "Winner's three-letter code", tool: get_results, arguments: {session_key: 11388}, path: "results[position=1].driver"}
+      - {name: winner_grid, description: "Winner's grid position", tool: get_results, arguments: {session_key: 11388}, path: "results[position=1].grid_position"}
+
+  - id: q02
+    category: results
+    difficulty: easy
+    race: 2026 Abu Dhabi Grand Prix
+    session_key: 11436
+    question: Who finished second and third at the 2026 Abu Dhabi Grand Prix?
+    expected_tools: [get_results]
+    facts:
+      - {name: second, description: "Code of the driver in P2", tool: get_results, arguments: {session_key: 11436}, path: "results[position=2].driver"}
+      - {name: third, description: "Code of the driver in P3", tool: get_results, arguments: {session_key: 11436}, path: "results[position=3].driver"}
+
+  - id: q03
+    category: results
+    difficulty: easy
+    race: 2026 Japanese Grand Prix
+    session_key: 11253
+    question: Who won the 2026 Japanese Grand Prix, and by how many seconds?
+    expected_tools: [get_results]
+    facts:
+      - {name: winner, description: "Winner's code", tool: get_results, arguments: {session_key: 11253}, path: "results[position=1].driver"}
+      - {name: margin_s, description: "Gap from P2 to the winner in seconds", tool: get_results, arguments: {session_key: 11253}, path: "results[position=2].gap_to_winner_s", kind: number, tolerance: 0.1}
+
+  - id: q04
+    category: results
+    difficulty: easy
+    race: 2026 Miami Grand Prix
+    session_key: 11280
+    question: Who finished second in the 2026 Miami Grand Prix, and where did they start?
+    expected_tools: [get_results]
+    facts:
+      - {name: second, description: "Code of the driver in P2", tool: get_results, arguments: {session_key: 11280}, path: "results[position=2].driver"}
+      - {name: second_grid, description: "Their grid position", tool: get_results, arguments: {session_key: 11280}, path: "results[position=2].grid_position"}
+
+  - id: q05
+    category: results
+    difficulty: medium
+    race: 2026 Canadian Grand Prix
+    session_key: 11291
+    question: How many drivers did not finish the 2026 Canadian Grand Prix (DNF)?
+    expected_tools: [get_results]
+    facts:
+      - {name: dnf_count, description: "Number of drivers classified DNF", tool: get_results, arguments: {session_key: 11291}, path: "results[?status=DNF]", transform: len}
+
+  - id: q06
+    category: results
+    difficulty: easy
+    race: 2026 Belgian Grand Prix
+    session_key: 11334
+    question: Where did Lewis Hamilton finish the 2026 Belgian Grand Prix, and how many points did he score?
+    expected_tools: [get_results]
+    facts:
+      - {name: position, description: "Hamilton's finishing position", tool: get_results, arguments: {session_key: 11334}, path: "results[driver=HAM].position"}
+      - {name: points, description: "Points scored", tool: get_results, arguments: {session_key: 11334}, path: "results[driver=HAM].points", kind: number}
+
+  # --- strategy -------------------------------------------------------------------------------
+  - id: q07
+    category: strategy
+    difficulty: easy
+    race: 2026 Singapore Grand Prix
+    session_key: 11388
+    question: What tyre strategy did Max Verstappen use to win the 2026 Singapore Grand Prix, and on which lap did he stop?
+    expected_tools: [get_stints]
+    facts:
+      - {name: compounds, description: "Compounds in order, e.g. [SOFT, MEDIUM]", tool: get_stints, arguments: {session_key: 11388, driver: VER}, path: "drivers[0].stints[*].compound", kind: list}
+      - {name: stops, description: "Number of pit stops", tool: get_stints, arguments: {session_key: 11388, driver: VER}, path: "drivers[0].pit_stops", transform: len}
+      - {name: stop_lap, description: "Lap of his stop", tool: get_stints, arguments: {session_key: 11388, driver: VER}, path: "drivers[0].pit_stops[0].lap"}
+
+  - id: q08
+    category: strategy
+    difficulty: medium
+    race: 2026 Hungarian Grand Prix
+    session_key: 11342
+    question: How many pit stops did Lando Norris make on his way to winning the 2026 Hungarian Grand Prix, and on which compound did he finish?
+    expected_tools: [get_stints]
+    facts:
+      - {name: stops, description: "Number of pit stops", tool: get_stints, arguments: {session_key: 11342, driver: NOR}, path: "drivers[0].pit_stops", transform: len}
+      - {name: final_compound, description: "Compound of his last stint", tool: get_stints, arguments: {session_key: 11342, driver: NOR}, path: "drivers[0].stints[-1].compound"}
+
+  - id: q09
+    category: strategy
+    difficulty: medium
+    race: 2026 Dutch Grand Prix
+    session_key: 11353
+    question: How many stints did Kimi Antonelli run in the 2026 Dutch Grand Prix, and on which compound was his last one?
+    expected_tools: [get_stints]
+    facts:
+      - {name: stints, description: "Number of stints", tool: get_stints, arguments: {session_key: 11353, driver: ANT}, path: "drivers[0].stints", transform: len}
+      - {name: final_compound, description: "Compound of his last stint", tool: get_stints, arguments: {session_key: 11353, driver: ANT}, path: "drivers[0].stints[-1].compound"}
+
+  - id: q10
+    category: strategy
+    difficulty: easy
+    race: 2026 United States Grand Prix
+    session_key: 11396
+    question: Which compounds did Charles Leclerc use, in order, at the 2026 United States Grand Prix, and when did he first stop?
+    expected_tools: [get_stints]
+    facts:
+      - {name: compounds, description: "Compounds in order", tool: get_stints, arguments: {session_key: 11396, driver: LEC}, path: "drivers[0].stints[*].compound", kind: list}
+      - {name: first_stop_lap, description: "Lap of his first stop", tool: get_stints, arguments: {session_key: 11396, driver: LEC}, path: "drivers[0].pit_stops[0].lap"}
+
+  - id: q11
+    category: strategy
+    difficulty: medium
+    race: 2026 Qatar Grand Prix
+    session_key: 11428
+    question: On which compound did Oscar Piastri run his final stint of the 2026 Qatar Grand Prix, and how long was it?
+    expected_tools: [get_stints]
+    facts:
+      - {name: final_compound, description: "Compound of the last stint", tool: get_stints, arguments: {session_key: 11428, driver: PIA}, path: "drivers[0].stints[-1].compound"}
+      - {name: final_stint_laps, description: "Laps in the last stint", tool: get_stints, arguments: {session_key: 11428, driver: PIA}, path: "drivers[0].stints[-1].laps"}
+
+  - id: q12
+    category: strategy
+    difficulty: medium
+    race: 2026 Austrian Grand Prix
+    session_key: 11315
+    question: What was George Russell's longest stint, in laps, in the 2026 Austrian Grand Prix that he won?
+    expected_tools: [get_stints]
+    facts:
+      - {name: longest_stint_laps, description: "Laps of his longest stint", tool: get_stints, arguments: {session_key: 11315, driver: RUS}, path: "drivers[0].stints[*].laps", transform: max}
+
+  - id: q13
+    category: strategy
+    difficulty: medium
+    race: 2026 Barcelona Grand Prix
+    session_key: 11307
+    question: How many times did Lewis Hamilton stop in the 2026 Barcelona Grand Prix, and on which lap was his first stop?
+    expected_tools: [get_stints]
+    facts:
+      - {name: stops, description: "Number of pit stops", tool: get_stints, arguments: {session_key: 11307, driver: HAM}, path: "drivers[0].pit_stops", transform: len}
+      - {name: first_stop_lap, description: "Lap of his first stop", tool: get_stints, arguments: {session_key: 11307, driver: HAM}, path: "drivers[0].pit_stops[0].lap"}
+
+  - id: q14
+    category: strategy
+    difficulty: medium
+    race: 2026 British Grand Prix
+    session_key: 11326
+    question: Charles Leclerc won the 2026 British Grand Prix. On which compound did he finish, and from which lap?
+    expected_tools: [get_stints]
+    facts:
+      - {name: final_compound, description: "Compound of his last stint", tool: get_stints, arguments: {session_key: 11326, driver: LEC}, path: "drivers[0].stints[-1].compound"}
+      - {name: final_stint_start, description: "First lap of that stint", tool: get_stints, arguments: {session_key: 11326, driver: LEC}, path: "drivers[0].stints[-1].lap_start"}
+
+  # --- pit stops ------------------------------------------------------------------------------
+  - id: q15
+    category: pit_stops
+    difficulty: medium
+    race: 2026 Singapore Grand Prix
+    session_key: 11388
+    question: How much time did a pit stop under green flag cost at the 2026 Singapore Grand Prix?
+    expected_tools: [pit_loss]
+    facts:
+      - {name: green_loss_s, description: "Median green-flag pit loss in seconds", tool: pit_loss, arguments: {session_key: 11388}, path: "measured.green_s", kind: number, tolerance: 0.5}
+
+  - id: q16
+    category: pit_stops
+    difficulty: hard
+    race: 2026 Singapore Grand Prix
+    session_key: 11388
+    question: How much did a stop under the virtual safety car cost in the 2026 Singapore Grand Prix, and who made the cheapest stop of the race?
+    expected_tools: [pit_loss]
+    facts:
+      - {name: vsc_loss_s, description: "Median VSC pit loss in seconds", tool: pit_loss, arguments: {session_key: 11388}, path: "measured.vsc_s", kind: number, tolerance: 0.5}
+      - {name: cheapest_stop_driver, description: "Driver of the cheapest stop", tool: pit_loss, arguments: {session_key: 11388}, path: "stops[0].driver"}
+
+  - id: q17
+    category: pit_stops
+    difficulty: medium
+    race: 2026 Abu Dhabi Grand Prix
+    session_key: 11436
+    question: What did a green-flag pit stop cost at the 2026 Abu Dhabi Grand Prix?
+    expected_tools: [pit_loss]
+    facts:
+      - {name: green_loss_s, description: "Median green-flag pit loss in seconds", tool: pit_loss, arguments: {session_key: 11436}, path: "measured.green_s", kind: number, tolerance: 0.5}
+
+  - id: q18
+    category: pit_stops
+    difficulty: medium
+    race: 2026 Hungarian Grand Prix
+    session_key: 11342
+    question: What was the green-flag pit loss at the 2026 Hungarian Grand Prix, and from how many stops was it measured?
+    expected_tools: [pit_loss]
+    facts:
+      - {name: green_loss_s, description: "Median green-flag pit loss in seconds", tool: pit_loss, arguments: {session_key: 11342}, path: "measured.green_s", kind: number, tolerance: 0.5}
+      - {name: green_stops, description: "Number of green-flag stops measured", tool: pit_loss, arguments: {session_key: 11342}, path: "stops_measured.green"}
+
+  - id: q19
+    category: pit_stops
+    difficulty: easy
+    race: 2026 Qatar Grand Prix
+    session_key: 11428
+    question: How long was Max Verstappen stationary at his first pit stop in the 2026 Qatar Grand Prix?
+    expected_tools: [get_stints]
+    facts:
+      - {name: stationary_s, description: "Stationary time of the first stop in seconds", tool: get_stints, arguments: {session_key: 11428, driver: VER}, path: "drivers[0].pit_stops[0].stop_duration_s", kind: number, tolerance: 0.05}
+
+  - id: q20
+    category: pit_stops
+    difficulty: easy
+    race: 2026 Japanese Grand Prix
+    session_key: 11253
+    question: How long did Oscar Piastri spend in the pit lane at his stop in the 2026 Japanese Grand Prix?
+    expected_tools: [get_stints]
+    facts:
+      - {name: pit_lane_s, description: "Pit lane time of the stop in seconds", tool: get_stints, arguments: {session_key: 11253, driver: PIA}, path: "drivers[0].pit_stops[0].lane_duration_s", kind: number, tolerance: 0.1}
+
+  # --- neutralisations ------------------------------------------------------------------------
+  - id: q21
+    category: neutralisations
+    difficulty: easy
+    race: 2026 Singapore Grand Prix
+    session_key: 11388
+    question: How many virtual safety car periods were there in the 2026 Singapore Grand Prix, and when did the first one start?
+    expected_tools: [get_results]
+    facts:
+      - {name: periods, description: "Number of SC or VSC periods", tool: get_results, arguments: {session_key: 11388}, path: "safety_car_periods", transform: len}
+      - {name: first_start_lap, description: "Start lap of the first period", tool: get_results, arguments: {session_key: 11388}, path: "safety_car_periods[0].start_lap"}
+
+  - id: q22
+    category: neutralisations
+    difficulty: easy
+    race: 2026 Chinese Grand Prix
+    session_key: 11245
+    question: Between which laps was the safety car out in the 2026 Chinese Grand Prix?
+    expected_tools: [get_results]
+    facts:
+      - {name: start_lap, description: "First lap of the safety car", tool: get_results, arguments: {session_key: 11245}, path: "safety_car_periods[0].start_lap"}
+      - {name: end_lap, description: "Last lap of the safety car", tool: get_results, arguments: {session_key: 11245}, path: "safety_car_periods[0].end_lap"}
+
+  - id: q23
+    category: neutralisations
+    difficulty: medium
+    race: 2026 Mexico City Grand Prix
+    session_key: 11404
+    question: What kind of neutralisation closed out the 2026 Mexico City Grand Prix, and on which lap did it begin?
+    expected_tools: [get_results]
+    facts:
+      - {name: kind, description: "SC or VSC", tool: get_results, arguments: {session_key: 11404}, path: "safety_car_periods[-1].kind"}
+      - {name: start_lap, description: "Its first lap", tool: get_results, arguments: {session_key: 11404}, path: "safety_car_periods[-1].start_lap"}
+
+  - id: q24
+    category: neutralisations
+    difficulty: easy
+    race: 2026 Australian Grand Prix
+    session_key: 11234
+    question: How many safety car or virtual safety car periods interrupted the 2026 Australian Grand Prix?
+    expected_tools: [get_results]
+    facts:
+      - {name: periods, description: "Number of SC or VSC periods", tool: get_results, arguments: {session_key: 11234}, path: "safety_car_periods", transform: len}
+
+  - id: q25
+    category: neutralisations
+    difficulty: easy
+    race: 2026 Las Vegas Grand Prix
+    session_key: 11420
+    question: When did the safety car come out in the 2026 Las Vegas Grand Prix, and when did it go in?
+    expected_tools: [get_results]
+    facts:
+      - {name: start_lap, description: "First lap of the safety car", tool: get_results, arguments: {session_key: 11420}, path: "safety_car_periods[0].start_lap"}
+      - {name: end_lap, description: "Last lap of the safety car", tool: get_results, arguments: {session_key: 11420}, path: "safety_car_periods[0].end_lap"}
+
+  # --- pace -----------------------------------------------------------------------------------
+  - id: q26
+    category: pace
+    difficulty: medium
+    race: 2026 Singapore Grand Prix
+    session_key: 11388
+    question: Compare the median clean-lap pace of Max Verstappen and Charles Leclerc in the 2026 Singapore Grand Prix.
+    expected_tools: [compare_drivers]
+    facts:
+      - {name: ver_median_s, description: "Verstappen's median clean lap in seconds", tool: compare_drivers, arguments: {session_key: 11388, drivers: [VER, LEC]}, path: "drivers[driver=VER].median_clean_lap_s", kind: number, tolerance: 0.05}
+      - {name: lec_median_s, description: "Leclerc's median clean lap in seconds", tool: compare_drivers, arguments: {session_key: 11388, drivers: [VER, LEC]}, path: "drivers[driver=LEC].median_clean_lap_s", kind: number, tolerance: 0.05}
+
+  - id: q27
+    category: pace
+    difficulty: medium
+    race: 2026 Abu Dhabi Grand Prix
+    session_key: 11436
+    question: What were the best laps of Max Verstappen and Oscar Piastri in the 2026 Abu Dhabi Grand Prix, and on which lap did Verstappen set his?
+    expected_tools: [compare_drivers]
+    facts:
+      - {name: ver_best_s, description: "Verstappen's best lap in seconds", tool: compare_drivers, arguments: {session_key: 11436, drivers: [VER, PIA]}, path: "drivers[driver=VER].best_lap_s", kind: number, tolerance: 0.05}
+      - {name: pia_best_s, description: "Piastri's best lap in seconds", tool: compare_drivers, arguments: {session_key: 11436, drivers: [VER, PIA]}, path: "drivers[driver=PIA].best_lap_s", kind: number, tolerance: 0.05}
+      - {name: ver_best_lap_number, description: "Lap of Verstappen's best lap", tool: compare_drivers, arguments: {session_key: 11436, drivers: [VER, PIA]}, path: "drivers[driver=VER].best_lap_number"}
+
+  - id: q28
+    category: pace
+    difficulty: medium
+    race: 2026 Hungarian Grand Prix
+    session_key: 11342
+    question: Who had the quicker median clean-lap pace in the 2026 Hungarian Grand Prix, Lando Norris or Max Verstappen? Give both medians.
+    expected_tools: [compare_drivers]
+    facts:
+      - {name: nor_median_s, description: "Norris's median clean lap in seconds", tool: compare_drivers, arguments: {session_key: 11342, drivers: [NOR, VER]}, path: "drivers[driver=NOR].median_clean_lap_s", kind: number, tolerance: 0.05}
+      - {name: ver_median_s, description: "Verstappen's median clean lap in seconds", tool: compare_drivers, arguments: {session_key: 11342, drivers: [NOR, VER]}, path: "drivers[driver=VER].median_clean_lap_s", kind: number, tolerance: 0.05}
+
+  - id: q29
+    category: pace
+    difficulty: medium
+    race: 2026 Qatar Grand Prix
+    session_key: 11428
+    question: How much total time did Kimi Antonelli and George Russell each spend in the pit lane at the 2026 Qatar Grand Prix?
+    expected_tools: [compare_drivers]
+    facts:
+      - {name: ant_pit_lane_s, description: "Antonelli's total pit lane time in seconds", tool: compare_drivers, arguments: {session_key: 11428, drivers: [ANT, RUS]}, path: "drivers[driver=ANT].total_pit_lane_s", kind: number, tolerance: 0.1}
+      - {name: rus_pit_lane_s, description: "Russell's total pit lane time in seconds", tool: compare_drivers, arguments: {session_key: 11428, drivers: [ANT, RUS]}, path: "drivers[driver=RUS].total_pit_lane_s", kind: number, tolerance: 0.1}
+
+  - id: q30
+    category: pace
+    difficulty: hard
+    race: 2026 Singapore Grand Prix
+    session_key: 11388
+    question: How big was Max Verstappen's lead over Charles Leclerc at the end of lap 24 of the 2026 Singapore Grand Prix, just before Leclerc pitted?
+    expected_tools: [gap_history]
+    facts:
+      - {name: lead_s, description: "Verstappen's lead over Leclerc in seconds (positive)", tool: gap_history, arguments: {session_key: 11388, driver: LEC, reference_driver: VER, from_lap: 24, to_lap: 24}, path: "laps[0].gap_to_reference_s", kind: number, tolerance: 0.2}
+
+  # --- what if --------------------------------------------------------------------------------
+  - id: q31
+    category: what_if
+    difficulty: hard
+    race: 2026 Singapore Grand Prix
+    session_key: 11388
+    question: Would Charles Leclerc have beaten Max Verstappen in the 2026 Singapore Grand Prix on a one-stop, softs for 28 laps then mediums for 34?
+    expected_tools: [simulate_strategy]
+    facts:
+      - {name: plan_faster, description: "True if the one-stop is faster than what he did", tool: simulate_strategy, arguments: {session_key: 11388, driver: LEC, stints: [{compound: SOFT, laps: 28}, {compound: MEDIUM, laps: 34}]}, path: delta_s, transform: negative}
+      - {name: delta_s, description: "Plan minus real strategy in seconds (negative = faster)", tool: simulate_strategy, arguments: {session_key: 11388, driver: LEC, stints: [{compound: SOFT, laps: 28}, {compound: MEDIUM, laps: 34}]}, path: delta_s, kind: number, tolerance: 1.0}
+      - {name: estimated_position, description: "Estimated finishing position", tool: simulate_strategy, arguments: {session_key: 11388, driver: LEC, stints: [{compound: SOFT, laps: 28}, {compound: MEDIUM, laps: 34}]}, path: estimated_position}
+
+  - id: q32
+    category: what_if
+    difficulty: hard
+    race: 2026 Singapore Grand Prix
+    session_key: 11388
+    question: Max Verstappen won Singapore 2026 on a one-stop. How would Leclerc's two-stop (softs 24 laps, mediums 15, softs 23) have worked for Verstappen?
+    expected_tools: [simulate_strategy]
+    facts:
+      - {name: plan_faster, description: "True if the two-stop is faster than what he did", tool: simulate_strategy, arguments: {session_key: 11388, driver: VER, stints: [{compound: SOFT, laps: 24}, {compound: MEDIUM, laps: 15}, {compound: SOFT, laps: 23}]}, path: delta_s, transform: negative}
+      - {name: delta_s, description: "Plan minus real strategy in seconds", tool: simulate_strategy, arguments: {session_key: 11388, driver: VER, stints: [{compound: SOFT, laps: 24}, {compound: MEDIUM, laps: 15}, {compound: SOFT, laps: 23}]}, path: delta_s, kind: number, tolerance: 1.0}
+      - {name: estimated_position, description: "Estimated finishing position", tool: simulate_strategy, arguments: {session_key: 11388, driver: VER, stints: [{compound: SOFT, laps: 24}, {compound: MEDIUM, laps: 15}, {compound: SOFT, laps: 23}]}, path: estimated_position}
+
+  - id: q33
+    category: what_if
+    difficulty: hard
+    race: 2026 Singapore Grand Prix
+    session_key: 11388
+    question: Lewis Hamilton stopped on lap 18 in Singapore 2026 (mediums then softs). Would extending the first stint to lap 25 have helped him?
+    expected_tools: [simulate_strategy]
+    facts:
+      - {name: plan_faster, description: "True if stopping on lap 25 is faster", tool: simulate_strategy, arguments: {session_key: 11388, driver: HAM, stints: [{compound: MEDIUM, laps: 25}, {compound: SOFT, laps: 37}]}, path: delta_s, transform: negative}
+      - {name: delta_s, description: "Plan minus real strategy in seconds", tool: simulate_strategy, arguments: {session_key: 11388, driver: HAM, stints: [{compound: MEDIUM, laps: 25}, {compound: SOFT, laps: 37}]}, path: delta_s, kind: number, tolerance: 1.0}
+      - {name: estimated_position, description: "Estimated finishing position", tool: simulate_strategy, arguments: {session_key: 11388, driver: HAM, stints: [{compound: MEDIUM, laps: 25}, {compound: SOFT, laps: 37}]}, path: estimated_position}
+
+  - id: q34
+    category: what_if
+    difficulty: hard
+    race: 2026 Abu Dhabi Grand Prix
+    session_key: 11436
+    question: Oscar Piastri finished second in Abu Dhabi 2026 on a one-stop. Would a two-stop (softs 15, mediums 20, softs 23) have won him the race?
+    expected_tools: [simulate_strategy]
+    facts:
+      - {name: plan_faster, description: "True if the two-stop is faster", tool: simulate_strategy, arguments: {session_key: 11436, driver: PIA, stints: [{compound: SOFT, laps: 15}, {compound: MEDIUM, laps: 20}, {compound: SOFT, laps: 23}]}, path: delta_s, transform: negative}
+      - {name: delta_s, description: "Plan minus real strategy in seconds", tool: simulate_strategy, arguments: {session_key: 11436, driver: PIA, stints: [{compound: SOFT, laps: 15}, {compound: MEDIUM, laps: 20}, {compound: SOFT, laps: 23}]}, path: delta_s, kind: number, tolerance: 1.0}
+      - {name: estimated_position, description: "Estimated finishing position", tool: simulate_strategy, arguments: {session_key: 11436, driver: PIA, stints: [{compound: SOFT, laps: 15}, {compound: MEDIUM, laps: 20}, {compound: SOFT, laps: 23}]}, path: estimated_position}
+
+  - id: q35
+    category: what_if
+    difficulty: hard
+    race: 2026 Abu Dhabi Grand Prix
+    session_key: 11436
+    question: Max Verstappen won Abu Dhabi 2026 on a two-stop. What would a one-stop (softs 30, mediums 28) have done to his race?
+    expected_tools: [simulate_strategy]
+    facts:
+      - {name: plan_faster, description: "True if the one-stop is faster", tool: simulate_strategy, arguments: {session_key: 11436, driver: VER, stints: [{compound: SOFT, laps: 30}, {compound: MEDIUM, laps: 28}]}, path: delta_s, transform: negative}
+      - {name: delta_s, description: "Plan minus real strategy in seconds", tool: simulate_strategy, arguments: {session_key: 11436, driver: VER, stints: [{compound: SOFT, laps: 30}, {compound: MEDIUM, laps: 28}]}, path: delta_s, kind: number, tolerance: 1.0}
+      - {name: estimated_position, description: "Estimated finishing position", tool: simulate_strategy, arguments: {session_key: 11436, driver: VER, stints: [{compound: SOFT, laps: 30}, {compound: MEDIUM, laps: 28}]}, path: estimated_position}
+
+  - id: q36
+    category: what_if
+    difficulty: hard
+    race: 2026 Hungarian Grand Prix
+    session_key: 11342
+    question: Lando Norris won Hungary 2026 on a three-stop. Would a two-stop (mediums 20, hards 30, softs 20) have been faster?
+    expected_tools: [simulate_strategy]
+    facts:
+      - {name: plan_faster, description: "True if the two-stop is faster", tool: simulate_strategy, arguments: {session_key: 11342, driver: NOR, stints: [{compound: MEDIUM, laps: 20}, {compound: HARD, laps: 30}, {compound: SOFT, laps: 20}]}, path: delta_s, transform: negative}
+      - {name: delta_s, description: "Plan minus real strategy in seconds", tool: simulate_strategy, arguments: {session_key: 11342, driver: NOR, stints: [{compound: MEDIUM, laps: 20}, {compound: HARD, laps: 30}, {compound: SOFT, laps: 20}]}, path: delta_s, kind: number, tolerance: 1.0}
+
+  - id: q37
+    category: what_if
+    difficulty: hard
+    race: 2026 Austrian Grand Prix
+    session_key: 11315
+    question: Max Verstappen finished second in Austria 2026 on a two-stop. Could a one-stop (mediums 25, hards 46) have won it?
+    expected_tools: [simulate_strategy]
+    facts:
+      - {name: plan_faster, description: "True if the one-stop is faster", tool: simulate_strategy, arguments: {session_key: 11315, driver: VER, stints: [{compound: MEDIUM, laps: 25}, {compound: HARD, laps: 46}]}, path: delta_s, transform: negative}
+      - {name: delta_s, description: "Plan minus real strategy in seconds", tool: simulate_strategy, arguments: {session_key: 11315, driver: VER, stints: [{compound: MEDIUM, laps: 25}, {compound: HARD, laps: 46}]}, path: delta_s, kind: number, tolerance: 1.0}
+      - {name: estimated_position, description: "Estimated finishing position", tool: simulate_strategy, arguments: {session_key: 11315, driver: VER, stints: [{compound: MEDIUM, laps: 25}, {compound: HARD, laps: 46}]}, path: estimated_position}
+
+  - id: q38
+    category: what_if
+    difficulty: hard
+    race: 2026 United States Grand Prix
+    session_key: 11396
+    question: Charles Leclerc two-stopped to second in Austin 2026. How would a one-stop (mediums 25, hards 31) have compared?
+    expected_tools: [simulate_strategy]
+    facts:
+      - {name: plan_faster, description: "True if the one-stop is faster", tool: simulate_strategy, arguments: {session_key: 11396, driver: LEC, stints: [{compound: MEDIUM, laps: 25}, {compound: HARD, laps: 31}]}, path: delta_s, transform: negative}
+      - {name: delta_s, description: "Plan minus real strategy in seconds", tool: simulate_strategy, arguments: {session_key: 11396, driver: LEC, stints: [{compound: MEDIUM, laps: 25}, {compound: HARD, laps: 31}]}, path: delta_s, kind: number, tolerance: 1.0}
+
+  - id: q39
+    category: what_if
+    difficulty: hard
+    race: 2026 Qatar Grand Prix
+    session_key: 11428
+    question: George Russell two-stopped in Qatar 2026. Would a one-stop (mediums 20, hards 37) have got him past Antonelli?
+    expected_tools: [simulate_strategy]
+    facts:
+      - {name: plan_faster, description: "True if the one-stop is faster", tool: simulate_strategy, arguments: {session_key: 11428, driver: RUS, stints: [{compound: MEDIUM, laps: 20}, {compound: HARD, laps: 37}]}, path: delta_s, transform: negative}
+      - {name: estimated_position, description: "Estimated finishing position", tool: simulate_strategy, arguments: {session_key: 11428, driver: RUS, stints: [{compound: MEDIUM, laps: 20}, {compound: HARD, laps: 37}]}, path: estimated_position}
+
+  - id: q40
+    category: what_if
+    difficulty: hard
+    race: 2026 Japanese Grand Prix
+    session_key: 11253
+    question: Oscar Piastri pitted on lap 18 in Japan 2026. Would an earlier stop on lap 15 (mediums 15, hards 38) have changed his result?
+    expected_tools: [simulate_strategy]
+    facts:
+      - {name: plan_faster, description: "True if stopping on lap 15 is faster", tool: simulate_strategy, arguments: {session_key: 11253, driver: PIA, stints: [{compound: MEDIUM, laps: 15}, {compound: HARD, laps: 38}]}, path: delta_s, transform: negative}
+      - {name: delta_s, description: "Plan minus real strategy in seconds", tool: simulate_strategy, arguments: {session_key: 11253, driver: PIA, stints: [{compound: MEDIUM, laps: 15}, {compound: HARD, laps: 38}]}, path: delta_s, kind: number, tolerance: 1.0}
+      - {name: estimated_position, description: "Estimated finishing position", tool: simulate_strategy, arguments: {session_key: 11253, driver: PIA, stints: [{compound: MEDIUM, laps: 15}, {compound: HARD, laps: 38}]}, path: estimated_position}
