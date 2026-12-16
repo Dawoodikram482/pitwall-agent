@@ -14,8 +14,39 @@ number it quotes comes from a tool result. This repository also holds the agent'
 
 | Story | What | State |
 | --- | --- | --- |
-| PW-16 | Evaluation set: 40 strategy questions from real races with known answers | Next |
+| PW-16 | Evaluation set: 40 strategy questions from real races with known answers | Done (0.1.0) |
 | PW-17, PW-18 | The strategist agent and its grounding verifier | Planned |
+
+## Strategy evaluation
+
+[`evals/strategy/questions.yaml`](https://github.com/Dawoodikram482/pitwall-agent/blob/main/evals/strategy/questions.yaml)
+holds 40 questions about 21 races of the 2026 season:
+
+| Category | Questions | Example |
+| --- | --- | --- |
+| results | 6 | Who won Singapore, and from which grid slot? |
+| strategy | 8 | Which compounds did Leclerc use in Austin, and when did he first stop? |
+| pit_stops | 6 | What did a stop under the VSC cost in Singapore, and who made the cheapest? |
+| neutralisations | 5 | What closed out the Mexico City race, and from which lap? |
+| pace | 5 | How big was Verstappen's lead over Leclerc on lap 24 in Singapore? |
+| what_if | 10 | Would Leclerc have beaten Verstappen on a one-stop? |
+
+Each question lists the **facts** a correct answer states. For each fact it says which Pit
+Wall tool call has the true value and where in the result it is, for example
+`get_results(11388)` and `results[position=1].driver`. The expected values are not written by
+hand: `uv run poe eval-key` computes them through the MCP server into
+[`answers.json`](https://github.com/Dawoodikram482/pitwall-agent/blob/main/evals/strategy/answers.json),
+the same interface the agent uses. Rebuild it when the data or the strategy model changes.
+
+An answer is scored on three things:
+
+| Score | Meaning |
+| --- | --- |
+| Correctness | Share of facts stated correctly (exactly, within a tolerance for numbers, or the same list); a question passes when all are |
+| Tool use | Share of the question's expected tools the agent called |
+| Grounding | Share of numbers in the answer's text found in a tool result it received (lap times count as seconds, years are ignored) |
+
+The agent (PW-17) is run against the set in PW-21, with traces in Langfuse.
 
 ## Quickstart
 
@@ -80,6 +111,7 @@ Copy `.env.example` to `.env` and adjust. `.env` is git-ignored.
 
 - [ADR 1: Record architecture decisions](docs/adr/0001-record-architecture-decisions.md)
 - [ADR 2: Use poethepoet as the task runner](docs/adr/0002-poethepoet-task-runner.md)
+- [ADR 3: Eval answers computed through the MCP tools](docs/adr/0003-eval-answers-from-mcp-tools.md)
 
 ## License
 
