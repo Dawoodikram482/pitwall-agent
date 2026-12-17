@@ -4,6 +4,18 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from pitwall_agent.domain.tool_calls import ToolCall
+
+__all__ = [
+    "TOOLS",
+    "AgentAnswer",
+    "AnswerKey",
+    "Fact",
+    "Question",
+    "QuestionSet",
+    "ToolCall",
+]
+
 Category = Literal["results", "strategy", "pit_stops", "neutralisations", "pace", "what_if"]
 Kind = Literal["exact", "number", "list"]
 Transform = Literal["len", "max", "min", "negative"]
@@ -100,14 +112,6 @@ class AnswerKey(Model):
     generated: str
     server: str = Field(description="Name and version of the MCP server the key was computed with.")
     answers: dict[str, dict[str, Any]] = Field(description="question id -> fact name -> expected value.")
-
-
-class ToolCall(Model):
-    """A tool call the agent made, with the structured result it got back."""
-
-    name: str
-    arguments: dict[str, Any] = Field(default_factory=dict)
-    result: Any = None
 
 
 class AgentAnswer(Model):

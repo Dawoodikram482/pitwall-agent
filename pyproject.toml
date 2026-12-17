@@ -1,6 +1,6 @@
 [project]
 name = "pitwall-agent"
-version = "0.1.0"
+version = "0.2.0"
 description = "Pit Wall: the AI race strategist agent, its evaluations and debriefs"
 readme = "README.md"
 license = "MIT"
@@ -11,6 +11,7 @@ requires-python = ">=3.12"
 dependencies = [
     "agent-avenger-core>=0.4.0",
     "fastapi>=0.143.0",
+    "langgraph>=1.3.3",
     "mcp>=2.3.0",
     "pyyaml>=6.0.2",
     "uvicorn[standard]>=0.54.0",
@@ -47,6 +48,7 @@ check = { sequence = ["lint", "typecheck", "test"], help = "Everything CI runs" 
 run = { cmd = "python -m pitwall_agent", help = "Start the service" }
 dev = { cmd = "uvicorn pitwall_agent.api.app:create_app --factory --reload", help = "Start with auto-reload" }
 hooks = { cmd = "pre-commit install", help = "Install the git pre-commit hooks" }
+ask = { cmd = "python -m pitwall_agent.strategist", help = "Ask the strategist a question: uv run poe ask \"Who won Singapore 2026?\"" }
 eval-key = { cmd = "python -m pitwall_agent.evals.answer_key", help = "Recompute evals/strategy/answers.json through the Pit Wall MCP server" }
 
 # ---------------------------------------------------------------------------

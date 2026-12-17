@@ -48,6 +48,15 @@ async def test_calls_tools_and_forwards_only_the_listed_environment(settings: Se
     assert result == {"winner": "VER", "database": "postgresql://reader@db/pitwall", "secret": None}
 
 
+async def test_tool_specs_carry_descriptions_and_schemas(settings: Settings) -> None:
+    async with connect(settings) as pitwall:
+        (spec,) = await pitwall.tool_specs()
+
+    assert spec.name == "get_results"
+    assert spec.description == "Results."
+    assert spec.input_schema["required"] == ["session_key"]
+
+
 async def test_tool_errors_carry_the_server_message(settings: Settings) -> None:
     async with connect(settings) as pitwall:
         with pytest.raises(ToolCallError, match="There is no session 999"):
