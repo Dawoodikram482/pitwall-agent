@@ -95,10 +95,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--questions", type=Path, default=QUESTIONS)
     parser.add_argument("--output", type=Path, default=ANSWERS)
     args = parser.parse_args(argv)
+    from pitwall_agent.mcp_client import ServerStartError, first_error
+
     questions = load_questions(args.questions)
     try:
-        key = asyncio.run(_build_with_server(questions))
-    except AnswerKeyError as exc:
+        try:
+            key = asyncio.run(_build_with_server(questions))
+        except BaseExceptionGroup as group:  # the MCP client's task groups wrap errors
+            raise first_error(group) from group
+    except (AnswerKeyError, ServerStartError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     write(key, args.output)

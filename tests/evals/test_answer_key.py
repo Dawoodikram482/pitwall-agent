@@ -148,3 +148,20 @@ def test_main_reports_a_broken_question(
 
     assert answer_key.main(["--questions", str(questions), "--output", str(tmp_path / "out.json")]) == 1
     assert "error: q01.winner" in capsys.readouterr().err
+
+
+def test_main_reports_a_server_that_did_not_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from pitwall_agent.mcp_client import ServerStartError
+
+    questions = tmp_path / "questions.yaml"
+    questions.write_text(json.dumps(QUESTIONS.model_dump()), encoding="utf-8")
+
+    async def not_started(qs: QuestionSet) -> Any:
+        raise ExceptionGroup("task group", [ServerStartError("pitwall-mcp did not answer")])
+
+    monkeypatch.setattr(answer_key, "_build_with_server", not_started)
+
+    assert answer_key.main(["--questions", str(questions), "--output", str(tmp_path / "out.json")]) == 1
+    assert capsys.readouterr().err == "error: pitwall-mcp did not answer\n"

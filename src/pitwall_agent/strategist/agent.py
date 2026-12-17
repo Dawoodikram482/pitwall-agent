@@ -80,6 +80,8 @@ def limits_from(settings: Settings) -> Limits:
         max_tool_calls=settings.strategist_max_tool_calls,
         result_chars=settings.strategist_result_chars,
         context_chars=settings.strategist_context_chars,
+        llm_retries=settings.strategist_llm_retries,
+        llm_retry_wait_s=settings.strategist_llm_retry_wait_s,
     )
 
 

@@ -20,12 +20,14 @@ including ones without native tool calling, and every call is checked before it 
 """
 
 import operator
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Any, Literal, Protocol, TypedDict
 
-from agent_core.llm import ChatMessage, JsonChatResult
+import anyio
+from agent_core import get_logger
+from agent_core.llm import AllProvidersFailedError, ChatMessage, JsonChatResult
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from pydantic import BaseModel
@@ -35,6 +37,8 @@ from pitwall_agent.mcp_client import ToolCallError
 from pitwall_agent.strategist import compact, prompts
 from pitwall_agent.strategist.catalog import ToolCatalog
 from pitwall_agent.strategist.models import Analysis, ClaimSpec, Draft, LLMStep, Plan, PlannedCall
+
+log = get_logger(__name__)
 
 
 class ChatModel(Protocol):
@@ -77,12 +81,17 @@ class Limits:
         result_chars: Most characters of one tool result shown to the model.
         context_chars: Most characters of all results together in one prompt; each result
             gets an equal share when the total would be larger.
+        llm_retries: Extra tries of a model call when every provider was rate limited or
+            failing. Free tiers limit tokens per minute, so a short wait usually clears it.
+        llm_retry_wait_s: Wait before the first extra try; doubles for each further one.
     """
 
     max_rounds: int = 4
     max_tool_calls: int = 12
     result_chars: int = 6_000
     context_chars: int = 30_000
+    llm_retries: int = 2
+    llm_retry_wait_s: float = 20.0
 
 
 class State(TypedDict, total=False):
@@ -109,9 +118,16 @@ class StrategistGraph:
     """Builds and holds the compiled graph for one model, one tool server and one catalog."""
 
     def __init__(
-        self, llm: ChatModel, server: ToolServer, catalog: ToolCatalog, limits: Limits, today: date
+        self,
+        llm: ChatModel,
+        server: ToolServer,
+        catalog: ToolCatalog,
+        limits: Limits,
+        today: date,
+        sleep: Callable[[float], Awaitable[None]] = anyio.sleep,
     ) -> None:
         self._llm = llm
+        self._sleep = sleep
         self._server = server
         self._catalog = catalog
         self._limits = limits
@@ -203,7 +219,7 @@ class StrategistGraph:
 
     async def _ask[T: BaseModel](self, step: str, prompt: str, schema: type[T]) -> tuple[T, LLMStep]:
         messages = [self._system, ChatMessage(role="user", content=prompt)]
-        reply = await self._llm.chat_json(messages, schema, temperature=0.0)
+        reply = await self._chat(step, messages, schema)
         result = reply.result
         record = LLMStep(
             step=step,
@@ -215,6 +231,21 @@ class StrategistGraph:
             cached=result.cached,
         )
         return reply.data, record
+
+    async def _chat[T: BaseModel](
+        self, step: str, messages: list[ChatMessage], schema: type[T]
+    ) -> JsonChatResult[T]:
+        """One model call; waits and tries again while every provider is rate limited or failing."""
+        wait = self._limits.llm_retry_wait_s
+        for retry in range(1, self._limits.llm_retries + 1):
+            try:
+                return await self._llm.chat_json(messages, schema, temperature=0.0)
+            except AllProvidersFailedError as error:
+                reasons = [str(failure) for failure in error.failures]
+                log.warning("llm unavailable, waiting", step=step, retry=retry, wait_s=wait, reasons=reasons)
+                await self._sleep(wait)
+                wait *= 2
+        return await self._llm.chat_json(messages, schema, temperature=0.0)
 
     async def _call(self, planned: PlannedCall) -> ToolCall:
         problem = self._catalog.problem(planned)

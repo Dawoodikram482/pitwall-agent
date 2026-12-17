@@ -61,6 +61,9 @@ START -> plan --(calls)--> gather -> analyse --(enough, or a limit hit)--> answe
   the model's arithmetic. PW-18 adds the verifier that checks it.
 - **Small prompts.** Results are shown as tables with the keys written once and every number
   unchanged: about a third of the JSON size, which matters on free tiers' tokens-per-minute.
+- **Patient with free tiers.** Groq's free tier allows a few thousand tokens per minute. When
+  every provider is rate limited or failing, a step waits (20 s, then 40 s) and tries again
+  instead of failing the whole question.
 - **Bounded.** At most `STRATEGIST_MAX_ROUNDS` rounds and `STRATEGIST_MAX_TOOL_CALLS` calls per
   question; the answer says why it stopped (`answered`, `round limit`, `tool-call limit`,
   `no new calls`).
@@ -169,6 +172,8 @@ Copy `.env.example` to `.env` and adjust. `.env` is git-ignored.
 | `STRATEGIST_MAX_TOOL_CALLS` | `12` | Tool calls per question |
 | `STRATEGIST_RESULT_CHARS` | `6000` | Most characters of one result in a prompt |
 | `STRATEGIST_CONTEXT_CHARS` | `30000` | Most characters of all results in a prompt |
+| `STRATEGIST_LLM_RETRIES` | `2` | Extra tries of a model call when every provider is rate limited |
+| `STRATEGIST_LLM_RETRY_WAIT_S` | `20` | Wait before the first extra try; doubles each time |
 
 ## Design decisions
 

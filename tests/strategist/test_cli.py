@@ -8,6 +8,7 @@ from agent_core.llm import AllProvidersFailedError, NoProvidersConfiguredError
 
 from pitwall_agent.config import Settings
 from pitwall_agent.domain.tool_calls import ToolCall
+from pitwall_agent.mcp_client import ServerStartError
 from pitwall_agent.strategist import __main__ as cli
 from pitwall_agent.strategist.models import ClaimSpec, LLMStep, StrategistAnswer
 
@@ -101,3 +102,23 @@ def test_a_failing_model_is_reported(fake: FakeStrategist, capsys: pytest.Captur
 
     assert cli.main(["Who won?"]) == 1
     assert capsys.readouterr().err.startswith("error: ")
+
+
+def test_errors_inside_task_groups_are_reported_plainly(
+    fake: FakeStrategist, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake.error = ExceptionGroup("task group", [AllProvidersFailedError([])])
+
+    assert cli.main(["Who won?"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: All LLM providers failed")
+    assert "Traceback" not in err
+
+
+def test_a_server_that_does_not_start_is_reported(
+    fake: FakeStrategist, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake.error = ServerStartError("pitwall-mcp did not answer")
+
+    assert cli.main(["Who won?"]) == 1
+    assert capsys.readouterr().err == "error: pitwall-mcp did not answer\n"
