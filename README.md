@@ -15,7 +15,58 @@ number it quotes comes from a tool result. This repository also holds the agent'
 | Story | What | State |
 | --- | --- | --- |
 | PW-16 | Evaluation set: 40 strategy questions from real races with known answers | Done (0.1.0) |
-| PW-17, PW-18 | The strategist agent and its grounding verifier | Planned |
+| PW-17 | The strategist: a LangGraph agent over the Pit Wall MCP tools | Done (0.2.0) |
+| PW-18 | Grounding verifier: every number traced to a tool result | Planned |
+
+## The strategist
+
+```bash
+uv run poe ask "Would Leclerc have beaten Verstappen in Singapore 2026 on a one-stop, softs for 28 laps then mediums for 34?"
+```
+
+The output looks like this (the wording is the model's; the numbers are the tools'):
+
+```text
+No. The model puts that one-stop at 1.734 s slower than what Leclerc really did, so he
+would still have finished P2. It is the model's estimate: traffic and track position are
+not modelled.
+
+  tool  list_sessions(year=2026, event='Singapore', session_name='Race')
+  tool  get_stints(session_key=11388, driver='LEC')
+  tool  simulate_strategy(session_key=11388, driver='LEC', stints=[...])
+  model groq/openai/gpt-oss-120b; 4 calls, <n> tokens; 2 rounds; stopped: answered
+```
+
+It is a [LangGraph](https://langchain-ai.github.io/langgraph/) state machine with four steps:
+
+```text
+START -> plan --(calls)--> gather -> analyse --(enough, or a limit hit)--> answer -> END
+              |                  ^          |                                   ^
+              |                  +-- more --+                                   |
+              +--(no calls needed)----------------------------------------------+
+```
+
+| Step | What happens |
+| --- | --- |
+| plan | The model picks an approach and the first tool calls (usually `list_sessions` to find the race) |
+| gather | The calls go to pitwall-mcp. Calls with an unknown tool or wrong arguments are not sent, repeats are skipped, and server errors are recorded |
+| analyse | The model lists what the results show, with their numbers, and asks for more calls if something is missing |
+| answer | The model writes the answer, and fills the named claims when asked (the evals ask for them) |
+
+- **Any provider works.** The model returns its tool calls as JSON; the agent makes them.
+  That needs no native tool calling, so Groq and Gemini are interchangeable behind
+  agent-core's gateway, and every call is checked against the server's own schema first.
+- **Grounded by design.** The prompts require every number to come from a tool result and
+  differences to come from tools that report them (`gap_to_reference_s`, `delta_s`), not from
+  the model's arithmetic. PW-18 adds the verifier that checks it.
+- **Small prompts.** Results are shown as tables with the keys written once and every number
+  unchanged: about a third of the JSON size, which matters on free tiers' tokens-per-minute.
+- **Bounded.** At most `STRATEGIST_MAX_ROUNDS` rounds and `STRATEGIST_MAX_TOOL_CALLS` calls per
+  question; the answer says why it stopped (`answered`, `round limit`, `tool-call limit`,
+  `no new calls`).
+
+`--json` prints everything: text, claims, findings, each tool call with its full result, and
+each model call with its provider and tokens.
 
 ## Strategy evaluation
 
@@ -74,6 +125,7 @@ Run `uv run poe` to list them.
 | Task | What it does |
 | --- | --- |
 | `uv run poe check` | Everything CI runs: lint, type check, tests |
+| `uv run poe ask "..."` | Ask the strategist (needs an LLM key and the Pit Wall server) |
 | `uv run poe lint` | ruff lint and format check |
 | `uv run poe format` | Fix lint issues and format the code |
 | `uv run poe typecheck` | mypy --strict on `src`, `tests` and `scripts` |
@@ -86,6 +138,8 @@ Run `uv run poe` to list them.
 
 ```text
 src/pitwall_agent/
+├── strategist/  The LangGraph agent: graph, prompts, tool catalog, result compaction, CLI
+├── evals/       Strategy questions, answer key and scoring
 ├── api/         HTTP routes: turn requests into service calls
 ├── services/    Use cases: orchestrate domain logic through ports
 ├── domain/      Business models and ports (interfaces); depends on nothing else
@@ -106,12 +160,22 @@ Copy `.env.example` to `.env` and adjust. `.env` is git-ignored.
 | --- | --- | --- |
 | `HOST` | `127.0.0.1` (Docker: `0.0.0.0`) | Address the server binds to |
 | `PORT` | `8000` | Port the server listens on |
+| `GROQ_API_KEY`, `GEMINI_API_KEY` | - | LLM keys (free tiers); at least one |
+| `LLM_PROVIDERS` | `groq,gemini` | Providers in fallback order (agent-core) |
+| `PITWALL_MCP_COMMAND` | `uvx --from pitwall-f1-mcp>=0.5.0 pitwall-mcp` | Starts pitwall-mcp over stdio |
+| `PITWALL_MCP_URL` | - | A running pitwall-mcp over HTTP instead |
+| `DATABASE_URL` | - | Passed to a stdio server (the read-only login) |
+| `STRATEGIST_MAX_ROUNDS` | `4` | Rounds of tool calls per question |
+| `STRATEGIST_MAX_TOOL_CALLS` | `12` | Tool calls per question |
+| `STRATEGIST_RESULT_CHARS` | `6000` | Most characters of one result in a prompt |
+| `STRATEGIST_CONTEXT_CHARS` | `30000` | Most characters of all results in a prompt |
 
 ## Design decisions
 
 - [ADR 1: Record architecture decisions](docs/adr/0001-record-architecture-decisions.md)
 - [ADR 2: Use poethepoet as the task runner](docs/adr/0002-poethepoet-task-runner.md)
 - [ADR 3: Eval answers computed through the MCP tools](docs/adr/0003-eval-answers-from-mcp-tools.md)
+- [ADR 4: A LangGraph loop with JSON-planned tool calls](docs/adr/0004-langgraph-json-planned-tool-calls.md)
 
 ## License
 

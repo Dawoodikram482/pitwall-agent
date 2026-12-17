@@ -15,6 +15,7 @@ from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
 from pitwall_agent.config import Settings
+from pitwall_agent.domain.tool_calls import ToolSpec
 
 FORWARDED_ENV = (
     "DATABASE_URL",
@@ -42,7 +43,15 @@ class PitWall:
 
     async def tools(self) -> list[str]:
         """Names of the tools the server offers."""
-        return [tool.name for tool in (await self._session.list_tools()).tools]
+        return [spec.name for spec in await self.tool_specs()]
+
+    async def tool_specs(self) -> list[ToolSpec]:
+        """The tools the server offers, with descriptions and argument schemas."""
+        listed = (await self._session.list_tools()).tools
+        return [
+            ToolSpec(name=t.name, description=t.description or "", input_schema=t.input_schema)
+            for t in listed
+        ]
 
     async def call(self, name: str, arguments: dict[str, Any]) -> Any:  # noqa: ANN401 - JSON result
         """Call a tool and return its structured result; raises ``ToolCallError`` on a tool error."""

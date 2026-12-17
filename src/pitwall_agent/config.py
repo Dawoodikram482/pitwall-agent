@@ -1,15 +1,19 @@
-"""Settings for pitwall-agent, on top of agent-core's shared ones."""
+"""Settings for pitwall-agent, on top of agent-core's shared and LLM settings."""
 
 from functools import lru_cache
 
-from agent_core import AgentSettings
+from agent_core import LLMSettings
 from pydantic import Field
 
 DEFAULT_MCP_COMMAND = "uvx --from pitwall-f1-mcp>=0.5.0 pitwall-mcp"
 
 
-class Settings(AgentSettings):
-    """Where the Pit Wall MCP server is: a command to start over stdio, or an HTTP URL."""
+class Settings(LLMSettings):
+    """Where the Pit Wall MCP server is, and how far the strategist may go per question.
+
+    The LLM providers (``GROQ_API_KEY``, ``GEMINI_API_KEY``, ``LLM_PROVIDERS``...) come from
+    agent-core's ``LLMSettings``.
+    """
 
     service_name: str = "pitwall-agent"
     pitwall_mcp_command: str = Field(
@@ -20,6 +24,16 @@ class Settings(AgentSettings):
     pitwall_mcp_url: str | None = Field(
         default=None,
         description="Streamable HTTP URL of a running pitwall-mcp (e.g. http://127.0.0.1:8000/mcp).",
+    )
+    strategist_max_rounds: int = Field(
+        default=4, ge=1, le=10, description="Rounds of tool calls per question."
+    )
+    strategist_max_tool_calls: int = Field(default=12, ge=1, le=50, description="Tool calls per question.")
+    strategist_result_chars: int = Field(
+        default=6_000, ge=500, description="Most characters of one tool result in a prompt."
+    )
+    strategist_context_chars: int = Field(
+        default=30_000, ge=2_000, description="Most characters of all tool results in one prompt."
     )
 
 
