@@ -13,7 +13,7 @@ from the environment or ``.env``. Logs go to stderr; the answer goes to stdout.
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from functools import partial
 
 import anyio
@@ -21,6 +21,7 @@ from agent_core import SettingsError, Tracing, bootstrap
 from agent_core.llm import LLMError, NoProvidersConfiguredError
 
 from pitwall_agent.config import Settings
+from pitwall_agent.mcp_client import ServerStartError, first_error
 from pitwall_agent.strategist.agent import open_strategist
 from pitwall_agent.strategist.models import ClaimSpec, StrategistAnswer
 
@@ -75,6 +76,18 @@ async def ask(
     return answer.model_dump_json(indent=2) if as_json else render(answer)
 
 
+def run(func: Callable[[], Awaitable[str]]) -> str:
+    """``anyio.run``, re-raising the first real error from inside an exception group.
+
+    The MCP client runs inside task groups, which wrap errors in ``ExceptionGroup``; the
+    command reports the error itself, not the group.
+    """
+    try:
+        return anyio.run(func)
+    except BaseExceptionGroup as group:
+        raise first_error(group) from group
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command; returns the exit code."""
     args = parse_args(argv)
@@ -82,11 +95,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         claims = [parse_claim(raw) for raw in args.claim]
         settings, tracing = bootstrap(Settings)
         question = " ".join(args.question)
-        output = anyio.run(partial(ask, settings, tracing, question, claims, as_json=args.json))
+        output = run(partial(ask, settings, tracing, question, claims, as_json=args.json))
     except NoProvidersConfiguredError:
         print("error: no LLM provider has a key; set GROQ_API_KEY or GEMINI_API_KEY in .env", file=sys.stderr)
         return 2
-    except (ValueError, SettingsError, LLMError) as error:
+    except (ValueError, SettingsError, LLMError, ServerStartError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     print(output)

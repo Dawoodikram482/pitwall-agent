@@ -21,6 +21,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
   a third of the JSON size.
 - `uv run poe ask "question"` (`python -m pitwall_agent.strategist`), with `--json` and `--claim`.
 - `PitWall.tool_specs()`; `ToolCall` gains `error` and moves to `pitwall_agent.domain`.
+- A model call that finds every provider rate limited or failing waits and tries again
+  (`STRATEGIST_LLM_RETRIES`, `STRATEGIST_LLM_RETRY_WAIT_S`), instead of failing the question.
+- `ServerStartError`: when pitwall-mcp does not start, the error quotes the end of its
+  output, shows how `PITWALL_MCP_COMMAND` was parsed, and explains the `.env` quoting trap.
+  A stdio server's error output now goes to a temporary file, not the terminal.
+
+### Fixed
+
+- `poe ask` and `poe eval-key` print errors raised inside the MCP client's task groups as a
+  one-line error instead of a nested exception-group traceback.
 - ADR 4.
 
 ### Changed

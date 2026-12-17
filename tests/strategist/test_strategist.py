@@ -1,9 +1,11 @@
 """The strategist graph, with a scripted model and an in-memory server."""
 
 from datetime import date
+from typing import Any
 
 import pytest
 from agent_core.llm import AllProvidersFailedError
+from agent_core.llm.errors import ProviderFailure
 
 from pitwall_agent.strategist import ClaimSpec, Limits, Strategist
 from pitwall_agent.strategist.models import Analysis, Draft, Plan, PlannedCall
@@ -24,8 +26,12 @@ CLAIMS = [
 ]
 
 
-def strategist(llm: ScriptedLLM, server: FakeServer | None = None, **limits: int) -> Strategist:
+def strategist(llm: ScriptedLLM, server: FakeServer | None = None, **limits: Any) -> Strategist:
+    limits.setdefault("llm_retry_wait_s", 0)
     return Strategist(llm, server or FakeServer(), limits=Limits(**limits), today=date(2026, 12, 16))
+
+
+RATE_LIMITED = AllProvidersFailedError([ProviderFailure("groq", "rate limited (HTTP 429)", 1)])
 
 
 async def test_plans_gathers_over_rounds_and_answers() -> None:
@@ -190,8 +196,38 @@ async def test_the_catalog_is_read_once() -> None:
     assert server.spec_requests == 1
 
 
-async def test_model_failures_reach_the_caller() -> None:
-    llm = ScriptedLLM([AllProvidersFailedError([])])
+async def test_a_rate_limited_step_waits_and_tries_again() -> None:
+    llm = ScriptedLLM([RATE_LIMITED, RATE_LIMITED, Plan(approach="-"), Draft(text="VER won.")])
+
+    answer = await strategist(llm).ask("Who won?")
+
+    assert answer.text == "VER won."
+    assert [s.step for s in answer.llm_steps] == ["plan", "answer"]
+
+
+async def test_waits_double_between_tries() -> None:
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    from pitwall_agent.strategist.catalog import ToolCatalog
+    from pitwall_agent.strategist.graph import StrategistGraph
+    from tests.strategist.fakes import SPECS
+
+    llm = ScriptedLLM([RATE_LIMITED, RATE_LIMITED, Plan(approach="-"), Draft(text="ok")])
+    graph = StrategistGraph(
+        llm, FakeServer(), ToolCatalog(SPECS), Limits(llm_retry_wait_s=5), date(2026, 12, 16), sleep=sleep
+    )
+
+    await graph.graph.ainvoke({"question": "q", "claims": []})
+
+    assert waits == [5, 10]
+
+
+async def test_model_failures_reach_the_caller_after_the_retries() -> None:
+    llm = ScriptedLLM([RATE_LIMITED, RATE_LIMITED, RATE_LIMITED])
 
     with pytest.raises(AllProvidersFailedError):
-        await strategist(llm).ask("Who won?")
+        await strategist(llm, llm_retries=2).ask("Who won?")
+    assert llm.replies == []
