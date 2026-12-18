@@ -7,14 +7,14 @@ import os
 
 import uvicorn
 
-from pitwall_agent.api.app import create_app
+from pitwall_agent.api.app import serve_app
 
 
 def main() -> None:
-    """Start the HTTP server."""
+    """Start the HTTP server: /health and the agent contract, with the real strategist."""
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8000"))
-    uvicorn.run(create_app(), host=host, port=port)
+    uvicorn.run(serve_app(), host=host, port=port)
 
 
 if __name__ == "__main__":

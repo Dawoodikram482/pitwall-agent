@@ -21,6 +21,10 @@ class Settings(LLMSettings):
         description="Command that starts pitwall-mcp over stdio. It inherits this process's environment, "
         "so DATABASE_URL reaches the server.",
     )
+    public_url: str | None = Field(
+        default=None,
+        description="The URL callers use, for the agent card (e.g. on Cloud Run); by default the request's.",
+    )
     pitwall_mcp_url: str | None = Field(
         default=None,
         description="Streamable HTTP URL of a running pitwall-mcp (e.g. http://127.0.0.1:8000/mcp).",
