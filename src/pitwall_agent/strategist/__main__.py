@@ -59,6 +59,12 @@ def render(answer: StrategistAnswer) -> str:
         arguments = ", ".join(f"{k}={v!r}" for k, v in call.arguments.items())
         status = "" if call.ok else f"  -> failed: {call.error}"
         lines.append(f"  tool  {call.name}({arguments}){status}")
+    if answer.ungrounded:
+        lines.append(f"  check NOT VERIFIED: {', '.join(answer.ungrounded)} not found in the tool results")
+    else:
+        lines.append("  check every number traced to a tool result")
+    if answer.revisions:
+        lines.append(f"  check revised {answer.revisions} time(s) for ungrounded numbers")
     models = sorted({f"{s.provider}/{s.model}" for s in answer.llm_steps})
     lines.append(
         f"  model {', '.join(models) or '-'}; {len(answer.llm_steps)} calls, {answer.tokens} tokens; "

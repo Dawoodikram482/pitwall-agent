@@ -1,11 +1,14 @@
-"""The strategist as a LangGraph state machine: plan, gather, analyse, answer.
+"""The strategist as a LangGraph state machine: plan, gather, analyse, answer, verify.
 
 ::
 
-    START -> plan --(calls)--> gather -> analyse --(enough, or a limit hit)--> answer -> END
-              |                  ^          |                                   ^
-              |                  +-- more --+                                   |
-              +--(no calls needed)----------------------------------------------+
+    START -> plan -> gather -> analyse -> answer -> verify -> END     (the usual path)
+
+    plan    --(no calls needed)----------------------> answer
+    analyse --(more data needed)---------------------> gather
+    verify  --(ungrounded, data budget left)---------> analyse
+    verify  --(ungrounded, no data budget left)------> answer
+    verify  --(grounded, or out of revisions)--------> END
 
 - **plan** asks the model for an approach and the first tool calls.
 - **gather** makes the calls through MCP. Invalid calls (unknown tool, missing argument) and
@@ -13,6 +16,11 @@
   correct them in the next round.
 - **analyse** asks the model what the results show and whether more data is needed.
 - **answer** writes the answer and the requested claims from the findings and the results.
+- **verify** checks every number in the answer and its claims against the data the agent
+  had (:mod:`pitwall_agent.grounding`, the same rules as the evals' grounding score). It
+  costs no model call. An ungrounded number sends the run back for revision: to analyse,
+  which may fetch the missing data, or straight to answer when no data budget is left.
+  After ``max_revisions`` the answer is returned with its ungrounded numbers listed.
 
 Limits on rounds and tool calls stop a model that never decides it has enough. The model
 never calls tools itself: it returns JSON plans, so any OpenAI-compatible provider works,
@@ -32,6 +40,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from pydantic import BaseModel
 
+from pitwall_agent import grounding
 from pitwall_agent.domain.tool_calls import ToolCall, ToolSpec
 from pitwall_agent.mcp_client import ToolCallError
 from pitwall_agent.strategist import compact, prompts
@@ -84,6 +93,7 @@ class Limits:
         llm_retries: Extra tries of a model call when every provider was rate limited or
             failing. Free tiers limit tokens per minute, so a short wait usually clears it.
         llm_retry_wait_s: Wait before the first extra try; doubles for each further one.
+        max_revisions: Times an answer with ungrounded numbers is sent back for revision.
     """
 
     max_rounds: int = 4
@@ -92,6 +102,7 @@ class Limits:
     context_chars: int = 30_000
     llm_retries: int = 2
     llm_retry_wait_s: float = 20.0
+    max_revisions: int = 2
 
 
 class State(TypedDict, total=False):
@@ -109,9 +120,14 @@ class State(TypedDict, total=False):
     stopped: str
     draft: Draft
     llm_steps: Annotated[list[LLMStep], operator.add]
+    revisions: int
+    ungrounded: list[str]
+    previous: str
+    revise: bool
 
 
 Route = Literal["gather", "answer"]
+Revision = Literal["analyse", "answer", "__end__"]
 
 
 class StrategistGraph:
@@ -140,11 +156,13 @@ class StrategistGraph:
         builder.add_node("gather", self._gather)
         builder.add_node("analyse", self._analyse)
         builder.add_node("answer", self._answer)
+        builder.add_node("verify", self._verify)
         builder.add_edge(START, "plan")
         builder.add_conditional_edges("plan", self._after_plan, ["gather", "answer"])
         builder.add_edge("gather", "analyse")
         builder.add_conditional_edges("analyse", self._after_analyse, ["gather", "answer"])
-        builder.add_edge("answer", END)
+        builder.add_edge("answer", "verify")
+        builder.add_conditional_edges("verify", self._after_verify, ["analyse", "answer", END])
         return builder.compile()
 
     # --- nodes ---------------------------------------------------------------------------------
@@ -177,6 +195,7 @@ class StrategistGraph:
             state.get("rounds", 0),
             self._limits.max_rounds,
             calls_left,
+            ungrounded=self._feedback(state),
         )
         analysis, step = await self._ask("analyse", prompt, Analysis)
         return {
@@ -188,14 +207,56 @@ class StrategistGraph:
 
     async def _answer(self, state: State) -> State:
         claims = state.get("claims", [])
-        prompt = prompts.answer(state["question"], state.get("findings", []), self._results(state), claims)
+        prompt = prompts.answer(
+            state["question"],
+            state.get("findings", []),
+            self._results(state),
+            claims,
+            ungrounded=self._feedback(state),
+            previous=state.get("previous", "") if self._feedback(state) else "",
+        )
         draft, step = await self._ask("answer", prompt, Draft)
         if claims:  # exactly the requested keys: missing ones are null, extra ones dropped
             draft = draft.model_copy(update={"claims": {c.name: draft.claims.get(c.name) for c in claims}})
         stopped = self._stop_reason(state) if state.get("rounds") else None
         return {"draft": draft, "stopped": stopped or "answered", "llm_steps": [step]}
 
+    async def _verify(self, state: State) -> State:
+        """Check every number in the draft; no model call."""
+        draft = state["draft"]
+        checked = grounding.check(
+            draft.text, state.get("tool_calls", []), question=state["question"], claims=draft.claims
+        )
+        update: State = {"ungrounded": checked.ungrounded_raw, "revise": False}
+        if checked.grounded:
+            return update
+        revisions = state.get("revisions", 0)
+        if revisions < self._limits.max_revisions:
+            log.info(
+                "answer sent back for revision", revision=revisions + 1, ungrounded=checked.ungrounded_raw
+            )
+            return {
+                **update,
+                "revise": True,
+                "revisions": revisions + 1,
+                "previous": draft.text,
+                "enough": False,
+                "pending": [],
+            }
+        log.warning("answer has ungrounded numbers", revisions=revisions, ungrounded=checked.ungrounded_raw)
+        return update
+
     # --- routing -------------------------------------------------------------------------------
+
+    def _after_verify(self, state: State) -> Revision:
+        """End when grounded or out of revisions; else revise, with new data if any budget is left."""
+        if not state.get("revise"):
+            return "__end__"  # langgraph's END, as the literal the route type names
+        data_left = (
+            state.get("rounds", 0) < self._limits.max_rounds
+            and len(state.get("tool_calls", [])) < self._limits.max_tool_calls
+        )
+        return "analyse" if data_left else "answer"
 
     def _after_plan(self, state: State) -> Route:
         return "gather" if state.get("pending") else "answer"
@@ -256,6 +317,10 @@ class StrategistGraph:
         except ToolCallError as error:
             return ToolCall(name=planned.tool, arguments=planned.arguments, error=str(error))
         return ToolCall(name=planned.tool, arguments=planned.arguments, result=result)
+
+    def _feedback(self, state: State) -> list[str]:
+        """The previous draft's ungrounded numbers, while a revision is under way."""
+        return state.get("ungrounded", []) if state.get("previous") else []
 
     def _results(self, state: State) -> str:
         calls = state.get("calls", [])

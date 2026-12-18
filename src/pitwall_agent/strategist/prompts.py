@@ -56,9 +56,20 @@ def plan(question: str, claims: Sequence[ClaimSpec], max_calls: int) -> str:
 
 
 def analyse(
-    question: str, approach: str, results: str, round_number: int, max_rounds: int, calls_left: int
+    question: str,
+    approach: str,
+    results: str,
+    round_number: int,
+    max_rounds: int,
+    calls_left: int,
+    *,
+    ungrounded: Sequence[str] = (),
 ) -> str:
-    """After a round of tool calls: findings so far, and whether to gather more."""
+    """After a round of tool calls: findings so far, and whether to gather more.
+
+    ``ungrounded`` lists numbers from a rejected answer; the model is asked for the calls
+    that would provide them.
+    """
     last = round_number >= max_rounds or calls_left == 0
     more = (
         "This was the last round: set enough to true and list what the data shows."
@@ -69,17 +80,34 @@ def analyse(
     return (
         f"Question: {question}\n"
         f"Approach: {approach}\n\n"
+        f"{_rejected(ungrounded, fetch=True)}"
         f"Tool results so far (round {round_number} of {max_rounds}):\n{results}\n\n"
         "List the findings that answer the question, each with its exact numbers from the results. "
         f"Set enough to true when they answer the whole question. {more}"
     )
 
 
-def answer(question: str, findings: Sequence[str], results: str, claims: Sequence[ClaimSpec]) -> str:
-    """The final step: write the answer and the requested claims."""
+def answer(
+    question: str,
+    findings: Sequence[str],
+    results: str,
+    claims: Sequence[ClaimSpec],
+    *,
+    ungrounded: Sequence[str] = (),
+    previous: str = "",
+) -> str:
+    """The final step: write the answer and the requested claims.
+
+    On a revision, ``previous`` is the rejected answer and ``ungrounded`` its numbers that
+    no result contains.
+    """
     listed = "\n".join(f"- {f}" for f in findings) or "- (none)"
+    revision = (
+        f"Your previous answer:\n{previous}\n\n{_rejected(ungrounded, fetch=False)}" if ungrounded else ""
+    )
     return (
         f"Question: {question}\n\n"
+        f"{revision}"
         f"Findings:\n{listed}\n\n"
         f"Tool results:\n{results or '(no tool calls were made)'}\n\n"
         "Write the answer: the direct answer first, then the numbers that support it, in two to six "
@@ -94,6 +122,20 @@ def results_block(calls: Sequence[tuple[PlannedCall, str]]) -> str:
     return "\n\n".join(
         f"[{i}] {call.tool}({_args(call)})\n{body}" for i, (call, body) in enumerate(calls, start=1)
     )
+
+
+def _rejected(ungrounded: Sequence[str], *, fetch: bool) -> str:
+    """Why the previous answer was sent back, and what to do about it."""
+    if not ungrounded:
+        return ""
+    listed = ", ".join(ungrounded)
+    todo = (
+        "If a tool can provide them, ask for those calls; otherwise set enough to true."
+        if fetch
+        else "Rewrite the answer: use the numbers exactly as the results give them (rounding is fine), "
+        "or leave those numbers out. Do not calculate new ones."
+    )
+    return f"A previous answer was rejected: these numbers are not in any tool result: {listed}. {todo}\n\n"
 
 
 def _args(call: PlannedCall) -> str:

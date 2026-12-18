@@ -16,7 +16,7 @@ number it quotes comes from a tool result. This repository also holds the agent'
 | --- | --- | --- |
 | PW-16 | Evaluation set: 40 strategy questions from real races with known answers | Done (0.1.0) |
 | PW-17 | The strategist: a LangGraph agent over the Pit Wall MCP tools | Done (0.2.0) |
-| PW-18 | Grounding verifier: every number traced to a tool result | Planned |
+| PW-18 | Grounding verifier: every number traced to a tool result | Done (0.3.0) |
 
 ## The strategist
 
@@ -34,16 +34,20 @@ not modelled.
   tool  list_sessions(year=2026, event='Singapore', session_name='Race')
   tool  get_stints(session_key=11388, driver='LEC')
   tool  simulate_strategy(session_key=11388, driver='LEC', stints=[...])
+  check every number traced to a tool result
   model groq/openai/gpt-oss-120b; 4 calls, <n> tokens; 2 rounds; stopped: answered
 ```
 
-It is a [LangGraph](https://langchain-ai.github.io/langgraph/) state machine with four steps:
+It is a [LangGraph](https://langchain-ai.github.io/langgraph/) state machine with five steps:
 
 ```text
-START -> plan --(calls)--> gather -> analyse --(enough, or a limit hit)--> answer -> END
-              |                  ^          |                                   ^
-              |                  +-- more --+                                   |
-              +--(no calls needed)----------------------------------------------+
+START -> plan -> gather -> analyse -> answer -> verify -> END     (the usual path)
+
+plan    --(no calls needed)----------------------> answer
+analyse --(more data needed)---------------------> gather
+verify  --(ungrounded, data budget left)---------> analyse
+verify  --(ungrounded, no data budget left)------> answer
+verify  --(grounded, or out of revisions)--------> END
 ```
 
 | Step | What happens |
@@ -52,13 +56,20 @@ START -> plan --(calls)--> gather -> analyse --(enough, or a limit hit)--> answe
 | gather | The calls go to pitwall-mcp. Calls with an unknown tool or wrong arguments are not sent, repeats are skipped, and server errors are recorded |
 | analyse | The model lists what the results show, with their numbers, and asks for more calls if something is missing |
 | answer | The model writes the answer, and fills the named claims when asked (the evals ask for them) |
+| verify | Code, not a model: every number in the answer and its claims must appear in the data the agent had. If one does not, the answer goes back with the numbers named, at most twice |
 
 - **Any provider works.** The model returns its tool calls as JSON; the agent makes them.
   That needs no native tool calling, so Groq and Gemini are interchangeable behind
   agent-core's gateway, and every call is checked against the server's own schema first.
-- **Grounded by design.** The prompts require every number to come from a tool result and
+- **Grounded, and checked.** The prompts require every number to come from a tool result and
   differences to come from tools that report them (`gap_to_reference_s`, `delta_s`), not from
-  the model's arithmetic. PW-18 adds the verifier that checks it.
+  the model's arithmetic. The verify step then checks it: a number counts as grounded when it
+  matches, at the precision written, a number in a tool result, a tool call's arguments or
+  the question (24.2 matches 24.182; 24.3 does not). An invented "1.9 s" or a calculated
+  "0.3%" sends the answer back with those numbers named. After two revisions the answer is
+  returned with `ungrounded` listed and the output says `check NOT VERIFIED`. The evals'
+  grounding score uses the same rules (`pitwall_agent.grounding`), so the agent cannot pass
+  its own check and still lose points.
 - **Small prompts.** Results are shown as tables with the keys written once and every number
   unchanged: about a third of the JSON size, which matters on free tiers' tokens-per-minute.
 - **Patient with free tiers.** Groq's free tier allows a few thousand tokens per minute. When
@@ -142,6 +153,7 @@ Run `uv run poe` to list them.
 ```text
 src/pitwall_agent/
 ├── strategist/  The LangGraph agent: graph, prompts, tool catalog, result compaction, CLI
+├── grounding.py Which numbers are grounded: shared by the verify step and the evals
 ├── evals/       Strategy questions, answer key and scoring
 ├── api/         HTTP routes: turn requests into service calls
 ├── services/    Use cases: orchestrate domain logic through ports
@@ -174,6 +186,7 @@ Copy `.env.example` to `.env` and adjust. `.env` is git-ignored.
 | `STRATEGIST_CONTEXT_CHARS` | `30000` | Most characters of all results in a prompt |
 | `STRATEGIST_LLM_RETRIES` | `2` | Extra tries of a model call when every provider is rate limited |
 | `STRATEGIST_LLM_RETRY_WAIT_S` | `20` | Wait before the first extra try; doubles each time |
+| `STRATEGIST_MAX_REVISIONS` | `2` | Times an answer with ungrounded numbers is sent back |
 
 ## Design decisions
 
@@ -181,6 +194,7 @@ Copy `.env.example` to `.env` and adjust. `.env` is git-ignored.
 - [ADR 2: Use poethepoet as the task runner](docs/adr/0002-poethepoet-task-runner.md)
 - [ADR 3: Eval answers computed through the MCP tools](docs/adr/0003-eval-answers-from-mcp-tools.md)
 - [ADR 4: A LangGraph loop with JSON-planned tool calls](docs/adr/0004-langgraph-json-planned-tool-calls.md)
+- [ADR 5: A deterministic grounding verifier](docs/adr/0005-deterministic-grounding-verifier.md)
 
 ## License
 
