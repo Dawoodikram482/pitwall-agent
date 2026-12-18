@@ -17,6 +17,7 @@ number it quotes comes from a tool result. This repository also holds the agent'
 | PW-16 | Evaluation set: 40 strategy questions from real races with known answers | Done (0.1.0) |
 | PW-17 | The strategist: a LangGraph agent over the Pit Wall MCP tools | Done (0.2.0) |
 | PW-18 | Grounding verifier: every number traced to a tool result | Done (0.3.0) |
+| PW-22 | Agent contract: an AgentCard and a run API for the future supervisor | Done (0.4.0) |
 
 ## The strategist
 
@@ -81,6 +82,31 @@ verify  --(grounded, or out of revisions)--------> END
 
 `--json` prints everything: text, claims, findings, each tool call with its full result, and
 each model call with its provider and tokens.
+
+## Agent contract
+
+The service implements the [agent-core contract](https://github.com/Dawoodikram482/agent-core#agent-contract),
+so a supervisor can discover Pit Wall and call it like any other Agent Avenger agent:
+
+```bash
+uv run pitwall-agent    # /health, the card and the run API on port 8000
+
+curl http://127.0.0.1:8000/.well-known/agent-card.json
+curl -X POST http://127.0.0.1:8000/v1/run -H "content-type: application/json" \
+  -d '{"skill": "strategy.ask", "input": "Who won Singapore 2026?"}'
+```
+
+| | |
+| --- | --- |
+| Card | `GET /.well-known/agent-card.json`: A2A Agent Card shape; one skill, `strategy.ask`, with examples and its input schema |
+| Run | `POST /v1/run`: `input` is the question; optional `data.claims` (`[{"name", "description"}]`) and `data.include_tool_results` |
+| Result | `output` is the answer; `data` has `claims`, `grounded`, `ungrounded`, `revisions`, `findings`, `tool_calls`, `rounds`, `stopped` and `llm` (calls, tokens, models) |
+| Failures | Always a `RunResult` with an error code: `not_ready` and `llm_unavailable` (503, retryable), `invalid_input` (400), `unknown_skill` (404), `llm_not_configured`, `internal` (500) |
+
+The strategist (LLM gateway and pitwall-mcp connection) opens when the service starts and
+closes when it stops; if either cannot be reached, startup fails loudly rather than serving
+an agent that cannot answer. The request id becomes the correlation id of every log line
+of the run. Set `PUBLIC_URL` when callers reach the service at another address (Cloud Run).
 
 ## Strategy evaluation
 
@@ -154,6 +180,7 @@ Run `uv run poe` to list them.
 src/pitwall_agent/
 ├── strategist/  The LangGraph agent: graph, prompts, tool catalog, result compaction, CLI
 ├── grounding.py Which numbers are grounded: shared by the verify step and the evals
+├── contract.py  Pit Wall behind the agent contract: its card and run requests
 ├── evals/       Strategy questions, answer key and scoring
 ├── api/         HTTP routes: turn requests into service calls
 ├── services/    Use cases: orchestrate domain logic through ports
@@ -175,6 +202,7 @@ Copy `.env.example` to `.env` and adjust. `.env` is git-ignored.
 | --- | --- | --- |
 | `HOST` | `127.0.0.1` (Docker: `0.0.0.0`) | Address the server binds to |
 | `PORT` | `8000` | Port the server listens on |
+| `PUBLIC_URL` | the request's | URL the agent card advertises (set it behind a proxy or on Cloud Run) |
 | `GROQ_API_KEY`, `GEMINI_API_KEY` | - | LLM keys (free tiers); at least one |
 | `LLM_PROVIDERS` | `groq,gemini` | Providers in fallback order (agent-core) |
 | `PITWALL_MCP_COMMAND` | `uvx --from pitwall-f1-mcp>=0.5.0 pitwall-mcp` | Starts pitwall-mcp over stdio |
@@ -195,6 +223,7 @@ Copy `.env.example` to `.env` and adjust. `.env` is git-ignored.
 - [ADR 3: Eval answers computed through the MCP tools](docs/adr/0003-eval-answers-from-mcp-tools.md)
 - [ADR 4: A LangGraph loop with JSON-planned tool calls](docs/adr/0004-langgraph-json-planned-tool-calls.md)
 - [ADR 5: A deterministic grounding verifier](docs/adr/0005-deterministic-grounding-verifier.md)
+- The agent contract itself: [agent-core ADR 8](https://github.com/Dawoodikram482/agent-core/blob/main/docs/adr/0008-agent-contract.md)
 
 ## License
 
