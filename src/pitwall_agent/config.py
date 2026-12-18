@@ -1,21 +1,27 @@
 """Settings for pitwall-agent, on top of agent-core's shared and LLM settings."""
 
 from functools import lru_cache
+from typing import Annotated, Literal
 
 from agent_core import LLMSettings
 from pydantic import Field
+from pydantic_settings import NoDecode
 
 DEFAULT_MCP_COMMAND = "uvx --from pitwall-f1-mcp>=0.5.0 pitwall-mcp"
+DEFAULT_POOL = ["groq:openai/gpt-oss-120b", "groq:openai/gpt-oss-20b", "gemini"]
+"""Free-tier models in fallback order; each Groq model has its own tokens-per-minute limit."""
 
 
 class Settings(LLMSettings):
     """Where the Pit Wall MCP server is, and how far the strategist may go per question.
 
     The LLM providers (``GROQ_API_KEY``, ``GEMINI_API_KEY``, ``LLM_PROVIDERS``...) come from
-    agent-core's ``LLMSettings``.
+    agent-core's ``LLMSettings``; Pit Wall's default ``LLM_PROVIDERS`` is a pool of two Groq
+    models and Gemini (:data:`DEFAULT_POOL`).
     """
 
     service_name: str = "pitwall-agent"
+    llm_providers: Annotated[list[str], NoDecode] = Field(default_factory=lambda: list(DEFAULT_POOL))
     pitwall_mcp_command: str = Field(
         default=DEFAULT_MCP_COMMAND,
         description="Command that starts pitwall-mcp over stdio. It inherits this process's environment, "
@@ -42,11 +48,12 @@ class Settings(LLMSettings):
     strategist_max_revisions: int = Field(
         default=2, ge=0, le=5, description="Times an answer with ungrounded numbers is sent back."
     )
-    strategist_llm_retries: int = Field(
-        default=2, ge=0, le=5, description="Extra tries of a model call when every provider is rate limited."
+    strategist_reasoning_effort: Literal["low", "medium", "high", "default"] = Field(
+        default="low",
+        description="reasoning_effort for the plan and analyse steps; 'default' sends none.",
     )
-    strategist_llm_retry_wait_s: float = Field(
-        default=20.0, ge=0, description="Wait before the first extra try; doubles each time."
+    strategist_resolve_sessions: bool = Field(
+        default=True, description="Resolve race names in the question to session keys before planning."
     )
 
 

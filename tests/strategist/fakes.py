@@ -58,7 +58,10 @@ SPECS = [
 ]
 
 RESULTS: dict[str, Any] = {
-    "list_sessions": {"sessions": [{**SESSION, "load_status": "loaded"}], "truncated": False},
+    "list_sessions": {
+        "sessions": [{**SESSION, "country": "Singapore", "circuit": "Singapore", "load_status": "loaded"}],
+        "truncated": False,
+    },
     "get_results": {
         "session": SESSION,
         "results": [
@@ -99,6 +102,7 @@ class ScriptedLLM:
         self.replies = list(replies)
         self.prompts: list[str] = []
         self.systems: list[str] = []
+        self.options: list[dict[str, Any]] = []
 
     async def chat_json[T: BaseModel](
         self,
@@ -107,7 +111,9 @@ class ScriptedLLM:
         *,
         temperature: float | None = 0.0,
         max_tokens: int | None = None,
+        **options: Any,
     ) -> JsonChatResult[T]:
+        self.options.append(options)
         self.systems.append(messages[0].content)
         self.prompts.append(messages[-1].content)
         reply = self.replies.pop(0)

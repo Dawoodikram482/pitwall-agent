@@ -18,6 +18,7 @@ number it quotes comes from a tool result. This repository also holds the agent'
 | PW-17 | The strategist: a LangGraph agent over the Pit Wall MCP tools | Done (0.2.0) |
 | PW-18 | Grounding verifier: every number traced to a tool result | Done (0.3.0) |
 | PW-22 | Agent contract: an AgentCard and a run API for the future supervisor | Done (0.4.0) |
+| PW-33, PW-34 | Model pool, session lookup in code and half the tokens per question | Done (0.5.0) |
 
 ## The strategist
 
@@ -39,13 +40,14 @@ not modelled.
   model groq/openai/gpt-oss-120b; 4 calls, <n> tokens; 2 rounds; stopped: answered
 ```
 
-It is a [LangGraph](https://langchain-ai.github.io/langgraph/) state machine with five steps:
+It is a [LangGraph](https://langchain-ai.github.io/langgraph/) state machine with six steps:
 
 ```text
-START -> plan -> gather -> analyse -> answer -> verify -> END     (the usual path)
+START -> resolve -> plan -> gather -> analyse -> verify -> END     (the usual path)
 
 plan    --(no calls needed)----------------------> answer
 analyse --(more data needed)---------------------> gather
+analyse --(enough, but wrote no answer)----------> answer
 verify  --(ungrounded, data budget left)---------> analyse
 verify  --(ungrounded, no data budget left)------> answer
 verify  --(grounded, or out of revisions)--------> END
@@ -53,10 +55,11 @@ verify  --(grounded, or out of revisions)--------> END
 
 | Step | What happens |
 | --- | --- |
-| plan | The model picks an approach and the first tool calls (usually `list_sessions` to find the race) |
+| resolve | Code, not a model: race names and seasons in the question ("Singapore 2026") are matched to session keys using pitwall-mcp's own session list. Only an unambiguous match is used; otherwise the model looks the race up itself |
+| plan | The model picks an approach and the first tool calls |
 | gather | The calls go to pitwall-mcp. Calls with an unknown tool or wrong arguments are not sent, repeats are skipped, and server errors are recorded |
-| analyse | The model lists what the results show, with their numbers, and asks for more calls if something is missing |
-| answer | The model writes the answer, and fills the named claims when asked (the evals ask for them) |
+| analyse | The model lists what the results show, with their numbers, and asks for more calls if something is missing. When the data is enough, it writes the answer in the same reply |
+| answer | Only when analyse did not answer (no data needed, a limit hit, a revision without budget): the model writes the answer and the named claims, with a short system prompt without the tool catalog |
 | verify | Code, not a model: every number in the answer and its claims must appear in the data the agent had. If one does not, the answer goes back with the numbers named, at most twice |
 
 - **Any provider works.** The model returns its tool calls as JSON; the agent makes them.
@@ -73,9 +76,16 @@ verify  --(grounded, or out of revisions)--------> END
   its own check and still lose points.
 - **Small prompts.** Results are shown as tables with the keys written once and every number
   unchanged: about a third of the JSON size, which matters on free tiers' tokens-per-minute.
-- **Patient with free tiers.** Groq's free tier allows a few thousand tokens per minute. When
-  every provider is rate limited or failing, a step waits (20 s, then 40 s) and tries again
-  instead of failing the whole question.
+- **Light on free tiers.** A typical question takes two model calls (plan, then analyse
+  with the answer), about half the prompt tokens of four separate steps, and plan and
+  analyse run at low reasoning effort (`STRATEGIST_REASONING_EFFORT`). The default
+  `LLM_PROVIDERS` is a pool: Groq's gpt-oss-120b, then gpt-oss-20b (each with its own
+  per-minute limit), then Gemini. agent-core's gateway skips a rate-limited model until its
+  limit resets and, when all are limited, waits exactly until the first one resets.
+- **Lookups in code, judgement in the model.** The resolve step only acts when it is
+  sure: the question names a season, a race session, and a name that fits one race
+  ("United States" fits three, so it is left to the model). The match is shown to the model
+  as the `list_sessions` result it came from, and `resolved` in the answer records it.
 - **Bounded.** At most `STRATEGIST_MAX_ROUNDS` rounds and `STRATEGIST_MAX_TOOL_CALLS` calls per
   question; the answer says why it stopped (`answered`, `round limit`, `tool-call limit`,
   `no new calls`).
@@ -169,6 +179,7 @@ Run `uv run poe` to list them.
 | --- | --- |
 | `uv run poe check` | Everything CI runs: lint, type check, tests |
 | `uv run poe ask "..."` | Ask the strategist (needs an LLM key and the Pit Wall server) |
+| `uv run poe bench` | Five eval questions on the real models: scores, LLM calls, tokens and seconds per question |
 | `uv run poe lint` | ruff lint and format check |
 | `uv run poe format` | Fix lint issues and format the code |
 | `uv run poe typecheck` | mypy --strict on `src`, `tests` and `scripts` |
@@ -207,7 +218,7 @@ Copy `.env.example` to `.env` and adjust. `.env` is git-ignored.
 | `PORT` | `8000` | Port the server listens on |
 | `PUBLIC_URL` | the request's | URL the agent card advertises (set it behind a proxy or on Cloud Run) |
 | `GROQ_API_KEY`, `GEMINI_API_KEY` | - | LLM keys (free tiers); at least one |
-| `LLM_PROVIDERS` | `groq,gemini` | Providers in fallback order (agent-core) |
+| `LLM_PROVIDERS` | `groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b,gemini` | Model pool in fallback order (agent-core) |
 | `PITWALL_MCP_COMMAND` | `uvx --from pitwall-f1-mcp>=0.5.0 pitwall-mcp` | Starts pitwall-mcp over stdio |
 | `PITWALL_MCP_URL` | - | A running pitwall-mcp over HTTP instead |
 | `DATABASE_URL` | - | Passed to a stdio server (the read-only login) |
@@ -215,8 +226,8 @@ Copy `.env.example` to `.env` and adjust. `.env` is git-ignored.
 | `STRATEGIST_MAX_TOOL_CALLS` | `12` | Tool calls per question |
 | `STRATEGIST_RESULT_CHARS` | `6000` | Most characters of one result in a prompt |
 | `STRATEGIST_CONTEXT_CHARS` | `30000` | Most characters of all results in a prompt |
-| `STRATEGIST_LLM_RETRIES` | `2` | Extra tries of a model call when every provider is rate limited |
-| `STRATEGIST_LLM_RETRY_WAIT_S` | `20` | Wait before the first extra try; doubles each time |
+| `STRATEGIST_REASONING_EFFORT` | `low` | `reasoning_effort` for plan and analyse; `default` sends none |
+| `STRATEGIST_RESOLVE_SESSIONS` | `true` | Match race names in the question to sessions before planning |
 | `STRATEGIST_MAX_REVISIONS` | `2` | Times an answer with ungrounded numbers is sent back |
 
 ## Design decisions
@@ -226,6 +237,7 @@ Copy `.env.example` to `.env` and adjust. `.env` is git-ignored.
 - [ADR 3: Eval answers computed through the MCP tools](docs/adr/0003-eval-answers-from-mcp-tools.md)
 - [ADR 4: A LangGraph loop with JSON-planned tool calls](docs/adr/0004-langgraph-json-planned-tool-calls.md)
 - [ADR 5: A deterministic grounding verifier](docs/adr/0005-deterministic-grounding-verifier.md)
+- [ADR 6: Lookups in code with a fallback, and the answer written in analyse](docs/adr/0006-token-diet.md)
 - The agent contract itself: [agent-core ADR 8](https://github.com/Dawoodikram482/agent-core/blob/main/docs/adr/0008-agent-contract.md)
 
 ## License

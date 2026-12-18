@@ -16,10 +16,7 @@ from datetime import date
 
 from pitwall_agent.strategist.models import ClaimSpec, PlannedCall
 
-SYSTEM = """\
-You are Pit Wall, a Formula 1 race strategist. You answer questions about races from 2023
-onwards using only the Pit Wall tools below. Today is {today}.
-
+RULES = """\
 Rules:
 1. Every number you write must appear in a tool result. Quote it as the tool gave it; you may
    round it (24.182 -> 24.2). Times are in seconds unless the tool says otherwise.
@@ -33,22 +30,59 @@ Rules:
    position, and repeat its notes. It is a model, not a fact: say so.
 5. Name drivers by their three-letter code (VER, LEC). If the data cannot answer something,
    say so instead of guessing.
+"""
 
+SYSTEM = """\
+You are Pit Wall, a Formula 1 race strategist. You answer questions about races from 2023
+onwards using only the Pit Wall tools below. Today is {today}.
+
+{rules}
 Tools:
 {tools}
 """
 
+ANSWER_SYSTEM = """\
+You are Pit Wall, a Formula 1 race strategist. You write answers from the tool results you
+are given. Today is {today}.
+
+{rules}"""
+
 
 def system(tools: str, today: date) -> str:
-    """The system prompt with the tool catalog."""
-    return SYSTEM.format(tools=tools, today=today.isoformat())
+    """The system prompt with the tool catalog, for the steps that may call tools."""
+    return SYSTEM.format(tools=tools, today=today.isoformat(), rules=RULES)
 
 
-def plan(question: str, claims: Sequence[ClaimSpec], max_calls: int) -> str:
-    """Step 1: decide the approach and the first tool calls."""
+def answer_system(today: date) -> str:
+    """The answer step's system prompt: the rules without the tool catalog (it calls no tools)."""
+    return ANSWER_SYSTEM.format(today=today.isoformat(), rules=RULES)
+
+
+def plan(
+    question: str,
+    claims: Sequence[ClaimSpec],
+    max_calls: int,
+    *,
+    resolved: Sequence[str] = (),
+    results: str = "",
+) -> str:
+    """Step 1: decide the approach and the first tool calls.
+
+    ``resolved`` lists sessions matched in code before planning, and ``results`` their
+    list_sessions result, so the model can skip that lookup.
+    """
+    known = ""
+    if resolved:
+        known = (
+            "Already looked up for you (from the question): "
+            + "; ".join(resolved)
+            + ". Use these session keys; call list_sessions only for other races.\n"
+            f"{results}\n"
+        )
     return (
         f"Question: {question}\n"
         f"{_claims(claims)}\n"
+        f"{known}"
         "Plan how to answer it. Give the approach, and the tool calls to make now: only calls whose "
         f"arguments you already know (at most {max_calls}). If you need a session_key, call "
         "list_sessions first. If the question needs no data, give no calls."
@@ -64,11 +98,15 @@ def analyse(
     calls_left: int,
     *,
     ungrounded: Sequence[str] = (),
+    claims: Sequence[ClaimSpec] = (),
+    previous: str = "",
 ) -> str:
     """After a round of tool calls: findings so far, and whether to gather more.
 
-    ``ungrounded`` lists numbers from a rejected answer; the model is asked for the calls
-    that would provide them.
+    When the data is enough, the model also writes the answer (text and claims) in the
+    same reply, which saves the answer step's model call. ``ungrounded`` lists numbers from
+    a rejected answer (``previous``); the model is asked for the calls that would provide
+    them, or for a corrected answer.
     """
     last = round_number >= max_rounds or calls_left == 0
     more = (
@@ -77,13 +115,17 @@ def analyse(
         else f"If something is still missing, set enough to false and give the next calls "
         f"(at most {calls_left}; never repeat a call above; fix any call that failed)."
     )
+    rejected = f"Your previous answer:\n{previous}\n\n" if previous and ungrounded else ""
     return (
         f"Question: {question}\n"
         f"Approach: {approach}\n\n"
-        f"{_rejected(ungrounded, fetch=True)}"
+        f"{rejected}{_rejected(ungrounded, fetch=True)}"
         f"Tool results so far (round {round_number} of {max_rounds}):\n{results}\n\n"
         "List the findings that answer the question, each with its exact numbers from the results. "
-        f"Set enough to true when they answer the whole question. {more}"
+        f"Set enough to true when they answer the whole question. {more}\n"
+        'When enough is true, also write the answer in "text": '
+        f"{ANSWER_STYLE}\n"
+        f"{_claims(claims, final=True)}"
     )
 
 
@@ -110,11 +152,16 @@ def answer(
         f"{revision}"
         f"Findings:\n{listed}\n\n"
         f"Tool results:\n{results or '(no tool calls were made)'}\n\n"
-        "Write the answer: the direct answer first, then the numbers that support it, in two to six "
-        "sentences of plain English. Quote numbers exactly as the results give them (rounding is fine). "
-        "If simulate_strategy was used, say it is the model's estimate and repeat its notes briefly.\n"
+        f"Write the answer: {ANSWER_STYLE}\n"
         f"{_claims(claims, final=True)}"
     )
+
+
+ANSWER_STYLE = (
+    "the direct answer first, then the numbers that support it, in two to six sentences of plain "
+    "English. Quote numbers exactly as the results give them (rounding is fine). If "
+    "simulate_strategy was used, say it is the model's estimate and repeat its notes briefly."
+)
 
 
 def results_block(calls: Sequence[tuple[PlannedCall, str]]) -> str:
