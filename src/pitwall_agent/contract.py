@@ -122,7 +122,9 @@ class PitWallAgent:
         except NoProvidersConfiguredError as error:
             raise AgentError("llm_not_configured", "No LLM provider has a key.") from error
         except AllProvidersFailedError as error:
-            raise AgentError("llm_unavailable", str(error), retryable=True) from error
+            wait = error.retry_after_s
+            hint = f" Retry in {wait:.0f} s." if wait is not None else ""
+            raise AgentError("llm_unavailable", f"{error}{hint}", retryable=True) from error
         except LLMError as error:
             raise AgentError("llm_error", str(error)) from error
         return RunResult.completed(request, answer.text, result_data(answer, options.include_tool_results))
@@ -146,6 +148,7 @@ def result_data(answer: StrategistAnswer, include_tool_results: bool) -> dict[st
         "grounded": answer.grounded,
         "ungrounded": answer.ungrounded,
         "revisions": answer.revisions,
+        "resolved": answer.resolved,
         "findings": answer.findings,
         "tool_calls": calls,
         "rounds": answer.rounds,

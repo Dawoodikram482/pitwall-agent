@@ -7,6 +7,7 @@ import httpx
 import pytest
 from agent_core.contract import AgentClient, AgentError, RunRequest
 from agent_core.llm import AllProvidersFailedError, LLMError, NoProvidersConfiguredError
+from agent_core.llm.errors import ProviderFailure
 from fastapi.testclient import TestClient
 
 from pitwall_agent import __version__
@@ -247,3 +248,13 @@ def test_ready_once_connected_and_not_after_shutdown() -> None:
     with TestClient(create_app(agent=agent, connect=connect)) as client:
         assert client.get("/ready").json() == {"status": "ready", "reason": None}
     assert agent.not_ready_reason == "Pit Wall is shutting down."
+
+
+async def test_a_rate_limit_says_when_to_retry() -> None:
+    error = AllProvidersFailedError([ProviderFailure("groq:openai/gpt-oss-120b", "rate limited", 1, 42.4)])
+
+    with pytest.raises(AgentError) as caught:
+        await PitWallAgent(FakeStrategist(error)).run(request())
+
+    assert caught.value.retryable
+    assert caught.value.message.endswith("Retry in 42 s.")

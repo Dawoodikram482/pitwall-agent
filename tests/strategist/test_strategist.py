@@ -26,9 +26,16 @@ CLAIMS = [
 ]
 
 
-def strategist(llm: ScriptedLLM, server: FakeServer | None = None, **limits: Any) -> Strategist:
-    limits.setdefault("llm_retry_wait_s", 0)
-    return Strategist(llm, server or FakeServer(), limits=Limits(**limits), today=date(2026, 12, 16))
+def strategist(
+    llm: ScriptedLLM, server: FakeServer | None = None, *, resolve: bool = False, **limits: Any
+) -> Strategist:
+    return Strategist(
+        llm,
+        server or FakeServer(),
+        limits=Limits(**limits),
+        today=date(2026, 12, 16),
+        resolve_sessions=resolve,
+    )
 
 
 RATE_LIMITED = AllProvidersFailedError([ProviderFailure("groq", "rate limited (HTTP 429)", 1)])
@@ -64,7 +71,7 @@ async def test_plans_gathers_over_rounds_and_answers() -> None:
     plan, first, second, final = llm.prompts
     assert "plan_faster: True if faster" in plan
     assert "round 1 of 4" in first
-    assert "11388 | 2026 | Singapore Grand Prix | Race | loaded" in first
+    assert "11388 | 2026 | Singapore Grand Prix | Race | Singapore | Singapore | loaded" in first
     assert "[2] simulate_strategy(session_key=11388, driver='LEC'" in second
     assert "delta_s: 1.734" in final
     assert "exactly these keys:\n- plan_faster: True if faster\n- delta_s: Delta" in final
@@ -197,41 +204,12 @@ async def test_the_catalog_is_read_once() -> None:
     assert server.spec_requests == 1
 
 
-async def test_a_rate_limited_step_waits_and_tries_again() -> None:
-    llm = ScriptedLLM([RATE_LIMITED, RATE_LIMITED, Plan(approach="-"), Draft(text="VER won.")])
-
-    answer = await strategist(llm).ask("Who won?")
-
-    assert answer.text == "VER won."
-    assert [s.step for s in answer.llm_steps] == ["plan", "answer"]
-
-
-async def test_waits_double_between_tries() -> None:
-    waits: list[float] = []
-
-    async def sleep(seconds: float) -> None:
-        waits.append(seconds)
-
-    from pitwall_agent.strategist.catalog import ToolCatalog
-    from pitwall_agent.strategist.graph import StrategistGraph
-    from tests.strategist.fakes import SPECS
-
-    llm = ScriptedLLM([RATE_LIMITED, RATE_LIMITED, Plan(approach="-"), Draft(text="ok")])
-    graph = StrategistGraph(
-        llm, FakeServer(), ToolCatalog(SPECS), Limits(llm_retry_wait_s=5), date(2026, 12, 16), sleep=sleep
-    )
-
-    await graph.graph.ainvoke({"question": "q", "claims": []})
-
-    assert waits == [5, 10]
-
-
-async def test_model_failures_reach_the_caller_after_the_retries() -> None:
-    llm = ScriptedLLM([RATE_LIMITED, RATE_LIMITED, RATE_LIMITED])
+async def test_model_failures_reach_the_caller() -> None:
+    llm = ScriptedLLM([RATE_LIMITED])
 
     with pytest.raises(AllProvidersFailedError):
-        await strategist(llm, llm_retries=2).ask("Who won?")
-    assert llm.replies == []
+        await strategist(llm).ask("Who won?")
+    assert llm.replies == []  # no retry here: the gateway waits for rate limits
 
 
 # --- the grounding verifier ---------------------------------------------------------------------
@@ -344,3 +322,93 @@ async def test_an_answer_repeating_the_same_text_still_stops() -> None:
 
     assert answer.revisions == 2
     assert answer.ungrounded == ["7"]
+
+
+# --- token diet: answers in analyse, reasoning effort, the answer prompt, the resolver -----------
+
+
+async def test_analyse_can_answer_and_skip_the_answer_step() -> None:
+    llm = ScriptedLLM(
+        [
+            Plan(approach="-", calls=[SIMULATE]),
+            Analysis(enough=True, text="No: 1.7 s slower, still P2.", claims={"delta_s": 1.734, "extra": 1}),
+        ]
+    )
+
+    answer = await strategist(llm).ask(QUESTION, CLAIMS)
+
+    assert answer.text == "No: 1.7 s slower, still P2."
+    assert answer.claims == {"plan_faster": None, "delta_s": 1.734}
+    assert answer.grounded
+    assert [s.step for s in answer.llm_steps] == ["plan", "analyse"]
+    assert 'When enough is true, also write the answer in "text"' in llm.prompts[1]
+    assert "exactly these keys:\n- plan_faster" in llm.prompts[1]
+
+
+async def test_an_ungrounded_answer_from_analyse_is_revised_through_analyse() -> None:
+    llm = ScriptedLLM(
+        [
+            Plan(approach="-", calls=[SIMULATE]),
+            Analysis(enough=True, text="About 1.9 s slower."),
+            Analysis(enough=True, text="1.734 s slower."),
+        ]
+    )
+
+    answer = await strategist(llm).ask(QUESTION)
+
+    assert answer.text == "1.734 s slower."
+    assert answer.revisions == 1
+    assert [s.step for s in answer.llm_steps] == ["plan", "analyse", "analyse"]
+    assert "Your previous answer:\nAbout 1.9 s slower." in llm.prompts[2]
+
+
+async def test_plan_and_analyse_reason_at_low_effort_and_answer_does_not() -> None:
+    llm = ScriptedLLM([Plan(approach="-", calls=[RESULTS]), Analysis(enough=True), Draft(text="VER won.")])
+
+    await strategist(llm).ask("Who won?")
+
+    assert llm.options == [{"reasoning_effort": "low"}, {"reasoning_effort": "low"}, {}]
+
+
+async def test_no_reasoning_effort_sends_none() -> None:
+    llm = ScriptedLLM([Plan(approach="-"), Draft(text="Hi.")])
+
+    await strategist(llm, reasoning_effort=None).ask("Hello?")
+
+    assert llm.options == [{}, {}]
+
+
+async def test_the_answer_step_has_the_rules_but_not_the_tool_catalog() -> None:
+    llm = ScriptedLLM([Plan(approach="-"), Draft(text="Hi.")])
+
+    await strategist(llm).ask("Hello?")
+
+    plan_system, answer_system = llm.systems
+    assert "### simulate_strategy" in plan_system
+    assert "### " not in answer_system
+    assert "Never calculate a number yourself" in answer_system
+    assert "Tools:" in plan_system
+    assert "Tools:" not in answer_system
+
+
+async def test_a_resolved_race_is_handed_to_the_plan() -> None:
+    server = FakeServer()
+    llm = ScriptedLLM([Plan(approach="-", calls=[RESULTS]), Analysis(enough=True, text="VER won from P1.")])
+
+    answer = await strategist(llm, server, resolve=True).ask("Who won Singapore 2026?")
+
+    assert answer.resolved == ["2026 Singapore Grand Prix Race = session_key 11388 (loaded)"]
+    assert server.calls[0] == ("list_sessions", {"year": 2026, "session_name": "Race", "limit": 50})
+    assert [c.name for c in answer.tool_calls] == ["list_sessions", "get_results"]
+    assert answer.rounds == 1  # the lookup is not a round
+    assert "Already looked up for you (from the question): 2026 Singapore Grand Prix Race" in llm.prompts[0]
+    assert "11388 | 2026 | Singapore Grand Prix" in llm.prompts[0]
+
+
+async def test_without_a_match_the_plan_gets_no_hint() -> None:
+    llm = ScriptedLLM([Plan(approach="-", calls=[FIND]), Analysis(enough=True, text="VER won.")])
+
+    answer = await strategist(llm, resolve=True).ask("Who won Singapore?")  # no season named
+
+    assert answer.resolved == []
+    assert "Already looked up" not in llm.prompts[0]

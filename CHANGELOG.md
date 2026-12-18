@@ -6,6 +6,35 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-18
+
+### Added
+
+- The resolve step (PW-34): race names and seasons in a question are matched to session
+  keys in code, from pitwall-mcp's own session list, before planning. Only an unambiguous
+  race match is used (a season named, no sprint or qualifying, a name that fits one race,
+  at most three races); otherwise the model looks it up as before. The match is shown as
+  the `list_sessions` call it came from; `StrategistAnswer.resolved` and the run result's
+  `data.resolved` record it. `STRATEGIST_RESOLVE_SESSIONS` turns it off.
+- `uv run poe bench`: five eval questions (one per kind) on the real models, with scores,
+  LLM calls, tokens and seconds per question; `--only` and `--output`.
+- ADR 6.
+
+### Changed
+
+- Analyse writes the answer in the same reply when the data is enough, so a typical
+  question takes two model calls instead of four.
+- Plan and analyse send `reasoning_effort` (`STRATEGIST_REASONING_EFFORT`, default `low`).
+- The answer step's system prompt leaves out the tool catalog.
+- The default `LLM_PROVIDERS` is a pool (PW-33): `groq:openai/gpt-oss-120b`,
+  `groq:openai/gpt-oss-20b`, `gemini`. Requires agent-avenger-core 0.6.0.
+- A run that fails on rate limits says when to retry (`Retry in 7 s.`).
+
+### Removed
+
+- The strategist's own fixed retry (`STRATEGIST_LLM_RETRIES`, `STRATEGIST_LLM_RETRY_WAIT_S`):
+  agent-core's gateway now waits exactly as long as the provider says.
+
 ## [0.4.0] - 2026-12-18
 
 ### Added

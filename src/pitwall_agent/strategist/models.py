@@ -51,6 +51,12 @@ class Analysis(Model):
     calls: list[PlannedCall] = Field(
         default_factory=list, description="Further tool calls when enough is false; [] otherwise."
     )
+    text: str | None = Field(
+        default=None, description="When enough is true: the answer for the user, as in the answer step."
+    )
+    claims: dict[str, Any] = Field(
+        default_factory=dict, description="When enough is true: requested claim name -> value."
+    )
 
 
 class Draft(Model):
@@ -90,6 +96,9 @@ class StrategistAnswer(Model):
         description="Numbers stated that no tool result, argument or the question holds.",
     )
     revisions: int = Field(default=0, description="Times the answer was sent back for ungrounded numbers.")
+    resolved: list[str] = Field(
+        default_factory=list, description="Sessions matched in code from the question, before planning."
+    )
     llm_steps: list[LLMStep] = Field(default_factory=list)
 
     @property
