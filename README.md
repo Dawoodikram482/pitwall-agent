@@ -101,11 +101,14 @@ curl -X POST http://127.0.0.1:8000/v1/run -H "content-type: application/json" \
 | Card | `GET /.well-known/agent-card.json`: A2A Agent Card shape; one skill, `strategy.ask`, with examples and its input schema |
 | Run | `POST /v1/run`: `input` is the question; optional `data.claims` (`[{"name", "description"}]`) and `data.include_tool_results` |
 | Result | `output` is the answer; `data` has `claims`, `grounded`, `ungrounded`, `revisions`, `findings`, `tool_calls`, `rounds`, `stopped` and `llm` (calls, tokens, models) |
+| Ready | `GET /ready`: 200 `{"status": "ready"}`, or 503 `{"status": "not_ready", "reason": ...}` |
 | Failures | Always a `RunResult` with an error code: `not_ready` and `llm_unavailable` (503, retryable), `invalid_input` (400), `unknown_skill` (404), `llm_not_configured`, `internal` (500) |
 
 The strategist (LLM gateway and pitwall-mcp connection) opens when the service starts and
-closes when it stops; if either cannot be reached, startup fails loudly rather than serving
-an agent that cannot answer. The request id becomes the correlation id of every log line
+closes when it stops. If it cannot connect (no LLM key, pitwall-mcp not starting), the
+service still starts and logs the error: `GET /health` (liveness) answers 200, while
+`GET /ready` (readiness) and every run answer 503 with the reason, so a platform can wait
+for readiness and an operator can see what is missing. The request id becomes the correlation id of every log line
 of the run. Set `PUBLIC_URL` when callers reach the service at another address (Cloud Run).
 
 ## Strategy evaluation

@@ -182,3 +182,68 @@ async def test_a_supervisor_can_discover_and_call_pit_wall() -> None:
     assert result.status == "completed"
     assert result.output == "VER won from pole."
     await http.aclose()
+
+
+# --- liveness and readiness -----------------------------------------------------------------------
+
+
+class FailingConnection:
+    """A strategist connection that fails as it opens."""
+
+    def __init__(self, error: BaseException) -> None:
+        self.error = error
+
+    async def __aenter__(self) -> FakeStrategist:
+        raise self.error
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+def test_a_failed_connection_still_starts_the_service() -> None:
+    error = NoProvidersConfiguredError("No LLM provider has an API key.")
+
+    with TestClient(create_app(connect=lambda: FailingConnection(error))) as client:
+        health = client.get("/health")
+        ready = client.get("/ready")
+        card = client.get("/.well-known/agent-card.json")
+        run = client.post("/v1/run", json={"skill": "strategy.ask", "input": "Who won?"})
+
+    assert health.status_code == 200
+    assert card.status_code == 200
+    assert ready.status_code == 503
+    assert ready.json() == {
+        "status": "not_ready",
+        "reason": "Pit Wall could not connect: No LLM provider has an API key.",
+    }
+    assert run.status_code == 503
+    assert run.json()["error"] == {
+        "code": "not_ready",
+        "message": "Pit Wall could not connect: No LLM provider has an API key.",
+        "retryable": True,
+    }
+
+
+def test_errors_inside_task_groups_are_unwrapped_for_the_reason() -> None:
+    error = ExceptionGroup("task group", [RuntimeError("pitwall-mcp did not answer")])
+
+    with TestClient(create_app(connect=lambda: FailingConnection(error))) as client:
+        reason = client.get("/ready").json()["reason"]
+
+    assert reason == "Pit Wall could not connect: pitwall-mcp did not answer"
+
+
+def test_ready_once_connected_and_not_after_shutdown() -> None:
+    agent = PitWallAgent()
+
+    @asynccontextmanager
+    async def connect() -> AsyncIterator[FakeStrategist]:
+        yield FakeStrategist()
+
+    assert TestClient(create_app(agent=agent)).get("/ready").json() == {
+        "status": "not_ready",
+        "reason": "Pit Wall is still connecting to its tools.",
+    }
+    with TestClient(create_app(agent=agent, connect=connect)) as client:
+        assert client.get("/ready").json() == {"status": "ready", "reason": None}
+    assert agent.not_ready_reason == "Pit Wall is shutting down."

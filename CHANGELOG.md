@@ -14,8 +14,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `GET /.well-known/agent-card.json` and answers `POST /v1/run` with the strategist, using
   agent-core 0.5.0's contract. One skill, `strategy.ask`; the result's `data` carries the
   claims, the grounding check, the findings and the tool calls.
-- The strategist opens with the service (FastAPI lifespan) and closes with it; startup fails
-  if the LLM providers or pitwall-mcp cannot be reached.
+- The strategist opens with the service (FastAPI lifespan) and closes with it. If it cannot
+  connect, the service still starts: `/health` stays 200 (liveness), while the new `/ready`
+  (readiness) and every run answer 503 with the reason.
+- CI's container smoke test also checks the agent card and that `/ready` is 503 without keys.
 - `PUBLIC_URL` for the URL the card advertises.
 
 ### Changed

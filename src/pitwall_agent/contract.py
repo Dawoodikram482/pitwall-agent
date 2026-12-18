@@ -72,19 +72,36 @@ CARD = AgentCard(
 )
 
 
+CONNECTING = "Pit Wall is still connecting to its tools."
+STOPPED = "Pit Wall is shutting down."
+
+
 class PitWallAgent:
     """The Pit Wall strategist as a contract ``Agent``.
 
     The card needs no connection. The strategist is attached once the service has
-    connected to the LLM providers and pitwall-mcp; until then runs fail as retryable.
+    connected to the LLM providers and pitwall-mcp; until then, or if that failed, runs
+    fail as ``not_ready`` with the reason.
     """
 
     def __init__(self, strategist: Asks | None = None) -> None:
         self._strategist = strategist
+        self._reason = CONNECTING
 
-    def attach(self, strategist: Asks | None) -> None:
-        """Use ``strategist`` for runs (``None`` detaches it, at shutdown)."""
+    @property
+    def ready(self) -> bool:
+        """True when a strategist is attached."""
+        return self._strategist is not None
+
+    @property
+    def not_ready_reason(self) -> str | None:
+        """Why runs cannot be served right now, or None when they can."""
+        return None if self.ready else self._reason
+
+    def attach(self, strategist: Asks | None, *, reason: str = STOPPED) -> None:
+        """Use ``strategist`` for runs; ``None`` detaches it, with ``reason`` for callers."""
         self._strategist = strategist
+        self._reason = reason
 
     def card(self) -> AgentCard:
         """Pit Wall's card."""
@@ -93,7 +110,7 @@ class PitWallAgent:
     async def run(self, request: RunRequest) -> RunResult:
         """Answer ``request.input`` with the strategist."""
         if self._strategist is None:
-            raise AgentError("not_ready", "Pit Wall is still connecting to its tools.", retryable=True)
+            raise AgentError("not_ready", self._reason, retryable=True)
         try:
             options = AskInput.model_validate(request.data)
         except ValidationError as error:

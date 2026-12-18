@@ -79,3 +79,10 @@ jobs:
 
       - name: Check the container runs as a non-root user
         run: test "$(docker exec app id -u)" != "0"
+
+      - name: Serve the agent card and report not ready without keys
+        run: |
+          curl --fail --silent http://localhost:8000/.well-known/agent-card.json | grep -q '"name":"pitwall"'
+          status=$(curl --silent --output /tmp/ready.json --write-out '%{http_code}' http://localhost:8000/ready)
+          cat /tmp/ready.json
+          test "$status" = "503"
