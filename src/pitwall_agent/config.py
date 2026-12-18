@@ -35,6 +35,9 @@ class Settings(LLMSettings):
     strategist_context_chars: int = Field(
         default=30_000, ge=2_000, description="Most characters of all tool results in one prompt."
     )
+    strategist_max_revisions: int = Field(
+        default=2, ge=0, le=5, description="Times an answer with ungrounded numbers is sent back."
+    )
     strategist_llm_retries: int = Field(
         default=2, ge=0, le=5, description="Extra tries of a model call when every provider is rate limited."
     )

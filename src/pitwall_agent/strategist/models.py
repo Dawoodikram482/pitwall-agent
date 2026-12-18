@@ -85,7 +85,17 @@ class StrategistAnswer(Model):
     tool_calls: list[ToolCall] = Field(default_factory=list)
     rounds: int = Field(default=0, description="Rounds of tool calls made.")
     stopped: str = Field(default="answered", description="answered, or why the agent stopped gathering.")
+    ungrounded: list[str] = Field(
+        default_factory=list,
+        description="Numbers stated that no tool result, argument or the question holds.",
+    )
+    revisions: int = Field(default=0, description="Times the answer was sent back for ungrounded numbers.")
     llm_steps: list[LLMStep] = Field(default_factory=list)
+
+    @property
+    def grounded(self) -> bool:
+        """True when every number in the text and the claims was found in the agent's data."""
+        return not self.ungrounded
 
     @property
     def tokens(self) -> int:

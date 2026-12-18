@@ -78,7 +78,19 @@ def test_json_output_has_everything(fake: FakeStrategist, capsys: pytest.Capture
 def test_render_without_claims_or_steps() -> None:
     text = cli.render(StrategistAnswer(question="q", text="Hello."))
 
-    assert text.splitlines() == ["Hello.", "", "  model -; 0 calls, 0 tokens; 0 rounds; stopped: answered"]
+    assert text.splitlines() == [
+        "Hello.",
+        "",
+        "  check every number traced to a tool result",
+        "  model -; 0 calls, 0 tokens; 0 rounds; stopped: answered",
+    ]
+
+
+def test_render_flags_unverified_numbers_and_revisions() -> None:
+    text = cli.render(StrategistAnswer(question="q", text="About 44 laps.", ungrounded=["44"], revisions=2))
+
+    assert "  check NOT VERIFIED: 44 not found in the tool results" in text
+    assert "  check revised 2 time(s) for ungrounded numbers" in text
 
 
 @pytest.mark.parametrize("raw", ["winner", "=code", "winner=  "])

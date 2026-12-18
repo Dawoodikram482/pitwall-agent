@@ -40,7 +40,9 @@ class Strategist:
         """
         graph = await self._compiled()
         initial: State = {"question": question, "claims": list(claims)}
-        steps = 2 * self._limits.max_rounds + 4  # plan, gather/analyse per round, answer, slack
+        # plan; gather + analyse per round; answer + verify per attempt; analyse per revision; slack
+        limits = self._limits
+        steps = 1 + 2 * limits.max_rounds + 3 * (limits.max_revisions + 1) + 4
         # ainvoke is typed as returning a plain dict; it is the graph's output state.
         state = cast(State, await graph.graph.ainvoke(initial, {"recursion_limit": steps}))
         draft = state["draft"]
@@ -53,6 +55,8 @@ class Strategist:
             tool_calls=state.get("tool_calls", []),
             rounds=state.get("rounds", 0),
             stopped=state.get("stopped", "answered"),
+            ungrounded=state.get("ungrounded", []),
+            revisions=state.get("revisions", 0),
             llm_steps=state.get("llm_steps", []),
         )
         log.info(
@@ -63,6 +67,8 @@ class Strategist:
             llm_calls=len(answer.llm_steps),
             tokens=answer.tokens,
             stopped=answer.stopped,
+            grounded=answer.grounded,
+            revisions=answer.revisions,
         )
         return answer
 
@@ -82,6 +88,7 @@ def limits_from(settings: Settings) -> Limits:
         context_chars=settings.strategist_context_chars,
         llm_retries=settings.strategist_llm_retries,
         llm_retry_wait_s=settings.strategist_llm_retry_wait_s,
+        max_revisions=settings.strategist_max_revisions,
     )
 
 

@@ -5,7 +5,7 @@ import pytest
 from pitwall_agent.evals.answer_key import load_key, load_questions
 from pitwall_agent.evals.report import by_category, render, summarise
 from pitwall_agent.evals.schema import AgentAnswer, Fact, ToolCall
-from pitwall_agent.evals.scoring import matches, numbers_in, numbers_in_text, score, score_all
+from pitwall_agent.evals.scoring import matches, score, score_all
 
 QUESTIONS = load_questions()
 KEY = load_key()
@@ -87,21 +87,6 @@ def fact(kind: str = "exact", tolerance: float = 0.0) -> Fact:
 )
 def test_matching(fact_: Fact, expected: object, claimed: object, result: bool) -> None:
     assert matches(fact_, expected, claimed) is result
-
-
-def test_numbers_in_text_reads_lap_times_and_ignores_years() -> None:
-    found = numbers_in_text("In 2026 his best was 1:35.202 on lap 41, 0.07 s quicker; gap -9.5 s.")
-
-    assert [(raw, round(value, 3), decimals) for raw, value, decimals in found] == [
-        ("1:35.202", 95.202, 3),
-        ("41", 41.0, 0),
-        ("0.07", 0.07, 2),
-        ("-9.5", -9.5, 1),
-    ]
-
-
-def test_numbers_in_tool_results_include_strings() -> None:
-    assert numbers_in({"a": 1, "b": [2.5, "lap 7"], "c": True, "d": None, "e": object()}) == [1.0, 2.5, 7.0]
 
 
 def test_grounding_accepts_rounding_and_magnitude() -> None:

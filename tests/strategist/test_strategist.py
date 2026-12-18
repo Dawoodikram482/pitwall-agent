@@ -88,9 +88,10 @@ async def test_a_question_without_data_goes_straight_to_the_answer() -> None:
 async def test_missing_claims_become_null() -> None:
     llm = ScriptedLLM([Plan(approach="-"), Draft(text="Not sure.", claims={"delta_s": 1.7})])
 
-    answer = await strategist(llm).ask(QUESTION, CLAIMS)
+    answer = await strategist(llm, max_revisions=0).ask(QUESTION, CLAIMS)
 
     assert answer.claims == {"plan_faster": None, "delta_s": 1.7}
+    assert answer.ungrounded == ["delta_s=1.7"]
 
 
 async def test_invalid_and_failing_calls_are_recorded_and_shown_to_the_model() -> None:
@@ -231,3 +232,115 @@ async def test_model_failures_reach_the_caller_after_the_retries() -> None:
     with pytest.raises(AllProvidersFailedError):
         await strategist(llm, llm_retries=2).ask("Who won?")
     assert llm.replies == []
+
+
+# --- the grounding verifier ---------------------------------------------------------------------
+
+
+async def test_a_grounded_answer_is_returned_as_is() -> None:
+    llm = ScriptedLLM(
+        [
+            Plan(approach="-", calls=[SIMULATE]),
+            Analysis(enough=True),
+            Draft(text="No: 1.7 s slower over 28 laps of softs, still P2.", claims={"delta_s": 1.734}),
+        ]
+    )
+
+    answer = await strategist(llm).ask(QUESTION + " Softs for 28 laps.", CLAIMS)
+
+    assert answer.grounded
+    assert answer.revisions == 0
+    assert [s.step for s in answer.llm_steps] == ["plan", "analyse", "answer"]
+
+
+async def test_an_ungrounded_answer_goes_back_to_gather_the_missing_data() -> None:
+    server = FakeServer()
+    llm = ScriptedLLM(
+        [
+            Plan(approach="-", calls=[FIND]),
+            Analysis(enough=True),
+            Draft(text="Leclerc finished 9.5 s behind."),  # nothing fetched says 9.5
+            Analysis(enough=False, calls=[RESULTS]),
+            Analysis(enough=True),
+            Draft(text="Leclerc finished 9.501 s behind."),
+        ]
+    )
+
+    answer = await strategist(llm, server).ask("How far behind was Leclerc in Singapore?")
+
+    assert answer.text == "Leclerc finished 9.501 s behind."
+    assert answer.grounded
+    assert answer.revisions == 1
+    assert [c.name for c in answer.tool_calls] == ["list_sessions", "get_results"]
+    assert [s.step for s in answer.llm_steps] == ["plan", "analyse", "answer", "analyse", "analyse", "answer"]
+    revise_analyse, final_answer = llm.prompts[3], llm.prompts[5]
+    assert "these numbers are not in any tool result: 9.5. If a tool can provide them" in revise_analyse
+    assert "Your previous answer:\nLeclerc finished 9.5 s behind." in final_answer
+    assert "Rewrite the answer" in final_answer
+    assert "rejected" not in llm.prompts[1]  # no feedback before the first answer
+
+
+async def test_without_data_budget_the_revision_goes_straight_to_answer() -> None:
+    llm = ScriptedLLM(
+        [
+            Plan(approach="-", calls=[RESULTS]),
+            Analysis(enough=True),
+            Draft(text="He won by 12.3 s."),
+            Draft(text="He won by 9.501 s."),
+        ]
+    )
+
+    answer = await strategist(llm, max_tool_calls=1).ask("By how much did VER win?")
+
+    assert answer.grounded
+    assert answer.revisions == 1
+    assert [s.step for s in answer.llm_steps] == ["plan", "analyse", "answer", "answer"]
+    assert "not in any tool result: 12.3" in llm.prompts[-1]
+
+
+async def test_after_the_last_revision_the_ungrounded_numbers_are_reported() -> None:
+    llm = ScriptedLLM(
+        [
+            Plan(approach="No data needed."),
+            Draft(text="About 42 laps."),
+            Analysis(enough=True),  # revision 1: no data to add
+            Draft(text="About 43 laps."),
+            Analysis(enough=True),  # revision 2
+            Draft(text="About 44 laps.", claims={"laps": 44}),
+        ]
+    )
+
+    answer = await strategist(llm, max_revisions=2).ask("How long is a stint?")
+
+    assert answer.text == "About 44 laps."
+    assert answer.ungrounded == ["44", "laps=44"]
+    assert not answer.grounded
+    assert answer.revisions == 2
+    assert llm.replies == []
+
+
+async def test_ungrounded_claims_are_revised_too() -> None:
+    llm = ScriptedLLM(
+        [
+            Plan(approach="-", calls=[SIMULATE]),
+            Analysis(enough=True),
+            Draft(text="No.", claims={"plan_faster": False, "delta_s": 1.8}),
+            Analysis(enough=True),
+            Draft(text="No.", claims={"plan_faster": False, "delta_s": 1.734}),
+        ]
+    )
+
+    answer = await strategist(llm).ask(QUESTION, CLAIMS)
+
+    assert answer.claims["delta_s"] == 1.734
+    assert answer.revisions == 1
+    assert "delta_s=1.8" in llm.prompts[3]
+
+
+async def test_an_answer_repeating_the_same_text_still_stops() -> None:
+    llm = ScriptedLLM([Plan(approach="-"), Draft(text="7 s."), Draft(text="7 s."), Draft(text="7 s.")])
+
+    answer = await strategist(llm, max_tool_calls=0).ask("How long is a pit stop?")
+
+    assert answer.revisions == 2
+    assert answer.ungrounded == ["7"]

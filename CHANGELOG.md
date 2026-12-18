@@ -6,6 +6,28 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
+### Added
+
+- The grounding verifier (PW-18): a verify step after answer checks every number in the
+  answer's text and claims against the data the agent had. An ungrounded number sends the
+  answer back for revision, naming the numbers: to analyse, which may fetch the missing
+  data, or straight to answer when the data budget is spent. At most
+  `STRATEGIST_MAX_REVISIONS` (2) revisions; then the answer is returned with `ungrounded`
+  listed. No model call is spent on the check itself.
+- `StrategistAnswer.ungrounded`, `.revisions` and `.grounded`; `poe ask` prints a `check`
+  line (`every number traced to a tool result`, or `NOT VERIFIED: ...`).
+- `pitwall_agent.grounding`: the grounding rules in one place, shared by the verifier and
+  the evals.
+- ADR 5.
+
+### Changed
+
+- The evals' grounding score also accepts numbers from the agent's tool-call arguments and
+  from the question (a user's "28 laps" repeated is not invented), the same rules as the
+  verifier.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added
