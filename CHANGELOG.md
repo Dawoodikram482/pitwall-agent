@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-25
+
+### Fixed
+
+- agent-core 0.6.2: a reply the provider refuses (gpt-oss on Groq calling a tool nobody
+  offered, or writing JSON Groq cannot validate) is retried once on the same model before
+  the gateway moves on. In the second Qatar debrief run each Groq model was refused once on
+  the same call while Gemini was overloaded, and the whole debrief failed.
+
 ## [0.6.1] - 2026-12-25
 
 ### Fixed
