@@ -17,6 +17,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   server is simply used again. Over stdio nothing changes: the agent owns that server.
 - A data server that does not answer during a run is now `mcp_unavailable`, retryable
   (503), with the server's address in the message, instead of an internal error.
+- agent-core 0.6.1: when a model's reply is refused by the provider (gpt-oss-20b calling a
+  tool in JSON mode: "Tool choice is none, but model called a tool"), the gateway moves on
+  to the next model in the pool instead of failing the run.
 
 ## [0.6.0] - 2026-12-24
 
