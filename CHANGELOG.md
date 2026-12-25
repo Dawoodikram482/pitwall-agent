@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-25
+
+### Fixed
+
+- Over HTTP (`PITWALL_MCP_URL`), a restarted MCP server no longer breaks the agent until it
+  is restarted too. The agent kept the session it opened at startup; a new server does not
+  know it and answered every call with "404 Session not found", so each run failed as an
+  internal error (500). Now every operation opens its own short session, and a restarted
+  server is simply used again. Over stdio nothing changes: the agent owns that server.
+- A data server that does not answer during a run is now `mcp_unavailable`, retryable
+  (503), with the server's address in the message, instead of an internal error.
+
 ## [0.6.0] - 2026-12-24
 
 ### Added

@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pitwall_agent import __version__
 from pitwall_agent.debrief import Debrief, Debriefer, RaceRef
 from pitwall_agent.domain.ports import Asks
+from pitwall_agent.mcp_client import ServerUnavailableError
 from pitwall_agent.strategist.models import ClaimSpec, StrategistAnswer
 
 SKILL_ID = "strategy.ask"
@@ -145,9 +146,13 @@ def _parse[M: BaseModel](model: type[M], request: RunRequest) -> M:
 
 
 async def _llm_errors[T](work: Awaitable[T]) -> T:
-    """Await ``work``, turning LLM failures into contract errors with stable codes."""
+    """Await ``work``, turning LLM and data-server failures into contract errors with stable codes."""
     try:
         return await work
+    except ServerUnavailableError as error:
+        raise AgentError(
+            "mcp_unavailable", f"{error}. Retry when pitwall-mcp is back.", retryable=True
+        ) from error
     except NoProvidersConfiguredError as error:
         raise AgentError("llm_not_configured", "No LLM provider has a key.") from error
     except AllProvidersFailedError as error:

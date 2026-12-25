@@ -1,12 +1,21 @@
 """The MCP client against a real (tiny) MCP server started over stdio."""
 
+import socket
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from pitwall_agent.config import Settings
-from pitwall_agent.mcp_client import ServerStartError, ToolCallError, connect, split_command
+from pitwall_agent.mcp_client import (
+    ServerStartError,
+    ServerUnavailableError,
+    ToolCallError,
+    connect,
+    split_command,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -142,3 +151,71 @@ def test_first_error_unwraps_nested_groups() -> None:
     inner = ValueError("x")
     assert first_error(ExceptionGroup("a", [ExceptionGroup("b", [inner])])) is inner
     assert first_error(inner) is inner
+
+
+HTTP_SERVER = """
+import sys
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+server = MCPServer("fake-pitwall", version="1.2.3")
+
+@server.tool()
+def get_results(session_key: int) -> dict:
+    \"\"\"Results.\"\"\"
+    if session_key == 999:
+        raise ToolError("There is no session 999.")
+    return {"winner": "VER"}
+
+server.run("streamable-http", host="127.0.0.1", port=int(sys.argv[1]))
+"""
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _start_http(script: Path, port: int) -> subprocess.Popen[bytes]:
+    process = subprocess.Popen(  # noqa: S603 - our own test server
+        [sys.executable, str(script), str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        with socket.socket() as sock:
+            if sock.connect_ex(("127.0.0.1", port)) == 0:
+                return process
+        time.sleep(0.1)
+    process.kill()
+    raise RuntimeError("the test MCP server did not start")
+
+
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    process.terminate()
+    process.wait(timeout=10)
+
+
+async def test_over_http_a_restarted_server_is_used_again(tmp_path: Path) -> None:
+    script = tmp_path / "http_server.py"
+    script.write_text(HTTP_SERVER, encoding="utf-8")
+    port = _free_port()
+    settings = Settings(_env_file=None, pitwall_mcp_url=f"http://127.0.0.1:{port}/mcp")
+    server = _start_http(script, port)
+    try:
+        async with connect(settings) as pitwall:
+            assert pitwall.server == "fake-pitwall 1.2.3"
+            assert await pitwall.call("get_results", {"session_key": 1}) == {"winner": "VER"}
+
+            _stop(server)  # what docker compose does when it recreates the mcp container
+            with pytest.raises(ServerUnavailableError, match="did not answer"):
+                await pitwall.call("get_results", {"session_key": 1})
+
+            server = _start_http(script, port)
+            assert await pitwall.tools() == ["get_results"]
+            assert await pitwall.call("get_results", {"session_key": 1}) == {"winner": "VER"}
+            with pytest.raises(ToolCallError, match="no session 999"):
+                await pitwall.call("get_results", {"session_key": 999})
+    finally:
+        if server.poll() is None:
+            _stop(server)
