@@ -6,6 +6,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
+### Added
+
+- The `race.debrief` skill (PW-19): a Markdown debrief of a finished race in four sections
+  (result; strategy and pit stops; safety cars and key moments; pace), each one question to
+  the strategist with the race's session key, so each is grounding-checked. Sections with
+  unchecked numbers are flagged in the text and in `data.sections`; any failed section fails
+  the run (nothing partial). `pitwall_agent.debrief` (`Debriefer`, `RaceRef`, `render`).
+- ADR 7.
+
+### Changed
+
+- The agent card lists two skills. The `Asks` protocol moved to `pitwall_agent.domain.ports`.
+
 ## [0.5.0] - 2026-12-18
 
 ### Added

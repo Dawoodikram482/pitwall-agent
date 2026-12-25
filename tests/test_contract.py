@@ -53,14 +53,17 @@ def request(text: str = "Who won Singapore?", **data: object) -> RunRequest:
 # --- the agent ------------------------------------------------------------------------------------
 
 
-def test_the_card_describes_one_skill_with_its_input_schema() -> None:
+def test_the_card_describes_both_skills_with_their_input_schemas() -> None:
     assert CARD.name == "pitwall"
     assert CARD.version == __version__
-    (skill,) = CARD.skills
-    assert skill.id == "strategy.ask"
-    assert len(skill.examples) == 3
-    assert skill.input_schema is not None
-    assert set(skill.input_schema["properties"]) == {"claims", "include_tool_results"}
+    ask, debrief = CARD.skills
+    assert ask.id == "strategy.ask"
+    assert len(ask.examples) == 3
+    assert ask.input_schema is not None
+    assert set(ask.input_schema["properties"]) == {"claims", "include_tool_results"}
+    assert debrief.id == "race.debrief"
+    assert debrief.input_schema is not None
+    assert set(debrief.input_schema["required"]) == {"session_key", "meeting_name", "year"}
     assert PitWallAgent().card() is CARD
 
 
