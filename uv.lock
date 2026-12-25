@@ -10,16 +10,16 @@ resolution-markers = [
 
 [[package]]
 name = "agent-avenger-core"
-version = "0.6.0"
+version = "0.6.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "pydantic-settings" },
     { name = "structlog" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6f/8f/c35e72a4506dde1b4508eaeff88f4326ac9ea3bacb4870e76ef4dfc6a241/agent_avenger_core-0.6.0.tar.gz", hash = "sha256:6f75390ad46bd7c88350749152c3e6436fca5bd5ad7569a37476fd915cf2526a", size = 41702, upload-time = "2026-12-18T15:13:10.422Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b2/b2/b92a6619451b3427c4eb984fea52a2d2dcbfc1c15a2a1974f85526fb0ddd/agent_avenger_core-0.6.1.tar.gz", hash = "sha256:1f0f3cd5ba868f1e7d199caa4f574f290179fba978b79919a868e83da830062f", size = 42180, upload-time = "2026-12-25T18:54:37.759Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ec/a4/320036764370261c4778045ab6cc5206367a21ddcdecedee593a87700fe9/agent_avenger_core-0.6.0-py3-none-any.whl", hash = "sha256:f5cffa1148bc3ecfae3017db067535791992f3e0b0f7f47c8b22321cf4ff17fc", size = 42958, upload-time = "2026-12-18T15:13:09.081Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/cd/f001f2f11e67b0b647f30aab44b1fc01de2707fd253a0696052bcb0c6cdf/agent_avenger_core-0.6.1-py3-none-any.whl", hash = "sha256:23b9f7201e137e6973307f556f146afa4d08224bfd11edbc23ab5df26e490333", size = 43406, upload-time = "2026-12-25T18:54:36.619Z" },
 ]
 
 [package.optional-dependencies]
@@ -1306,7 +1306,7 @@ wheels = [
 
 [[package]]
 name = "pitwall-agent"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "." }
 dependencies = [
     { name = "agent-avenger-core", extra = ["http"] },
@@ -1331,7 +1331,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "agent-avenger-core", extras = ["http"], specifier = ">=0.6.0" },
+    { name = "agent-avenger-core", extras = ["http"], specifier = ">=0.6.1" },
     { name = "fastapi", specifier = ">=0.143.0" },
     { name = "langgraph", specifier = ">=1.3.3" },
     { name = "mcp", specifier = ">=2.3.0" },

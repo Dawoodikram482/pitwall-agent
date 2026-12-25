@@ -1,6 +1,12 @@
 """A connection to the Pit Wall MCP server, over stdio or streamable HTTP.
 
 The agent (PW-17) and the eval answer key use the same client, so they see the same tools.
+
+Over stdio the agent starts the server and keeps one session for as long as it runs. Over
+HTTP the server runs on its own and can restart (a new container, a deploy); a session kept
+from before is then unknown to it ("Session not found"). So over HTTP every operation opens
+its own short session: the handshake costs a few milliseconds on a local network, and a
+restarted server is simply used again.
 """
 
 import json
@@ -47,6 +53,10 @@ class ToolCallError(RuntimeError):
     """The server answered a tool call with an error; the message is the server's text."""
 
 
+class ServerUnavailableError(RuntimeError):
+    """The server stopped answering while the agent was running; worth retrying later."""
+
+
 class PitWall:
     """An initialised MCP session with the Pit Wall server."""
 
@@ -69,21 +79,80 @@ class PitWall:
 
     async def call(self, name: str, arguments: dict[str, Any]) -> Any:  # noqa: ANN401 - JSON result
         """Call a tool and return its structured result; raises ``ToolCallError`` on a tool error."""
-        result = await self._session.call_tool(name, arguments)
-        text = " ".join(getattr(c, "text", "") for c in result.content).strip()
-        if result.is_error:
-            raise ToolCallError(text or f"{name} failed")
-        if result.structured_content is not None:
-            return result.structured_content
-        try:  # a server without output schemas: the result is JSON text, or plain text
-            return json.loads(text)
-        except ValueError:
-            return text
+        return _result(name, await self._session.call_tool(name, arguments))
+
+
+class HttpPitWall:
+    """The Pit Wall server over streamable HTTP, with a new session for every operation.
+
+    Same interface as :class:`PitWall`. Raises :class:`ServerUnavailableError` when the server
+    cannot be reached; a tool's own error is still a :class:`ToolCallError`.
+    """
+
+    def __init__(self, url: str, server: str) -> None:
+        self._url = url
+        self.server = server
+        """Name and version the server reported when the agent connected."""
+
+    async def tools(self) -> list[str]:
+        """Names of the tools the server offers."""
+        return [spec.name for spec in await self.tool_specs()]
+
+    async def tool_specs(self) -> list[ToolSpec]:
+        """The tools the server offers, with descriptions and argument schemas."""
+        async with self._session() as session:
+            listed = (await session.list_tools()).tools
+        return [
+            ToolSpec(name=t.name, description=t.description or "", input_schema=t.input_schema)
+            for t in listed
+        ]
+
+    async def call(self, name: str, arguments: dict[str, Any]) -> Any:  # noqa: ANN401 - JSON result
+        """Call a tool and return its structured result; raises ``ToolCallError`` on a tool error."""
+        async with self._session() as session:
+            result = await session.call_tool(name, arguments)
+        return _result(name, result)
+
+    @asynccontextmanager
+    async def _session(self) -> AsyncIterator[ClientSession]:
+        """A fresh, initialised session, closed when the operation is done."""
+        answered = False
+        try:
+            async with (
+                streamable_http_client(self._url) as (read, write),
+                ClientSession(read, write) as session,
+            ):
+                await session.initialize()
+                answered = True
+                yield session
+        except BaseException as error:
+            if answered or isinstance(error, (KeyboardInterrupt, SystemExit)):
+                raise
+            cause = first_error(error)
+            raise ServerUnavailableError(
+                f"pitwall-mcp at {self._url} did not answer ({type(cause).__name__}: {cause})"
+            ) from error
+
+
+def _result(name: str, result: Any) -> Any:  # noqa: ANN401 - the SDK's CallToolResult, JSON out
+    """A tool's structured result, or its JSON text; ``ToolCallError`` when it reports an error."""
+    text = " ".join(getattr(c, "text", "") for c in result.content).strip()
+    if result.is_error:
+        raise ToolCallError(text or f"{name} failed")
+    if result.structured_content is not None:
+        return result.structured_content
+    try:  # a server without output schemas: the result is JSON text, or plain text
+        return json.loads(text)
+    except ValueError:
+        return text
 
 
 @asynccontextmanager
-async def connect(settings: Settings) -> AsyncIterator[PitWall]:
+async def connect(settings: Settings) -> AsyncIterator[PitWall | HttpPitWall]:
     """Connect to the server named in ``settings``: the HTTP URL if set, otherwise the command.
+
+    Over HTTP this checks once that the server answers, then hands out an
+    :class:`HttpPitWall`, which opens a session per operation.
 
     A stdio server's error output goes to a temporary file, not the terminal. When the
     server stops before it answers, :class:`ServerStartError` quotes the end of it.
@@ -91,22 +160,25 @@ async def connect(settings: Settings) -> AsyncIterator[PitWall]:
     Raises:
         ServerStartError: The server did not start, or the URL could not be reached.
     """
+    if settings.pitwall_mcp_url:
+        url = settings.pitwall_mcp_url
+        try:
+            server = await _server_name(url)
+        except ServerUnavailableError as error:
+            raise ServerStartError(f"{error}; PITWALL_MCP_URL={url}.") from error
+        yield HttpPitWall(url, server)
+        return
     started = False
-    target = f"PITWALL_MCP_URL={settings.pitwall_mcp_url}"
+    target = "PITWALL_MCP_COMMAND"
     errlog: TextIO | None = None
     try:
         async with AsyncExitStack() as stack:
-            if settings.pitwall_mcp_url:
-                read, write = await stack.enter_async_context(
-                    streamable_http_client(settings.pitwall_mcp_url)
-                )
-            else:
-                command, *args = split_command(settings.pitwall_mcp_command, windows=os.name == "nt")
-                target = f"PITWALL_MCP_COMMAND parsed as {[command, *args]}"
-                env = {k: v for k in FORWARDED_ENV if (v := os.environ.get(k)) is not None}
-                params = StdioServerParameters(command=command, args=args, env=env)
-                errlog = stack.enter_context(_error_log())
-                read, write = await stack.enter_async_context(stdio_client(params, errlog=errlog))
+            command, *args = split_command(settings.pitwall_mcp_command, windows=os.name == "nt")
+            target = f"PITWALL_MCP_COMMAND parsed as {[command, *args]}"
+            env = {k: v for k in FORWARDED_ENV if (v := os.environ.get(k)) is not None}
+            params = StdioServerParameters(command=command, args=args, env=env)
+            errlog = stack.enter_context(_error_log())
+            read, write = await stack.enter_async_context(stdio_client(params, errlog=errlog))
             session = await stack.enter_async_context(ClientSession(read, write))
             try:
                 init = await session.initialize()
@@ -121,6 +193,24 @@ async def connect(settings: Settings) -> AsyncIterator[PitWall]:
         if isinstance(cause, ServerStartError):
             raise cause from error
         raise ServerStartError(_start_failure(target, cause, errlog)) from error
+
+
+async def _server_name(url: str) -> str:
+    """Name and version the HTTP server reports, e.g. "pitwall 0.5.0"."""
+    try:
+        async with (
+            streamable_http_client(url) as (read, write),
+            ClientSession(read, write) as session,
+        ):
+            init = await session.initialize()
+    except BaseException as error:
+        if isinstance(error, (KeyboardInterrupt, SystemExit)):
+            raise
+        cause = first_error(error)
+        raise ServerUnavailableError(
+            f"pitwall-mcp did not answer ({type(cause).__name__}: {cause})"
+        ) from error
+    return f"{init.server_info.name} {init.server_info.version}"
 
 
 def first_error(error: BaseException) -> BaseException:

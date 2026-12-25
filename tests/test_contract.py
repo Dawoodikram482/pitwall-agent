@@ -14,6 +14,7 @@ from pitwall_agent import __version__
 from pitwall_agent.api.app import create_app
 from pitwall_agent.contract import CARD, SKILL_ID, PitWallAgent
 from pitwall_agent.domain.tool_calls import ToolCall
+from pitwall_agent.mcp_client import ServerUnavailableError
 from pitwall_agent.strategist.models import ClaimSpec, LLMStep, StrategistAnswer
 
 pytestmark = pytest.mark.anyio
@@ -115,6 +116,11 @@ async def test_invalid_data_is_a_bad_request() -> None:
         (AllProvidersFailedError([]), "llm_unavailable", True),
         (NoProvidersConfiguredError("none"), "llm_not_configured", False),
         (LLMError("bad reply"), "llm_error", False),
+        (
+            ServerUnavailableError("pitwall-mcp at http://mcp:8000/mcp did not answer"),
+            "mcp_unavailable",
+            True,
+        ),
     ],
 )
 async def test_llm_failures_have_named_codes(error: Exception, code: str, retryable: bool) -> None:
@@ -122,6 +128,7 @@ async def test_llm_failures_have_named_codes(error: Exception, code: str, retrya
         await PitWallAgent(FakeStrategist(error)).run(request())
 
     assert (caught.value.code, caught.value.retryable) == (code, retryable)
+    assert caught.value.status_code == (503 if retryable else 500)
 
 
 # --- over HTTP ------------------------------------------------------------------------------------
