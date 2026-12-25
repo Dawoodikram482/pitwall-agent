@@ -11,8 +11,9 @@ from pydantic import BaseModel
 
 from pitwall_agent import __version__
 from pitwall_agent.adapters.clock import SystemClock
-from pitwall_agent.contract import Asks, PitWallAgent
+from pitwall_agent.contract import PitWallAgent
 from pitwall_agent.domain.health import HealthStatus
+from pitwall_agent.domain.ports import Asks
 from pitwall_agent.mcp_client import first_error
 from pitwall_agent.services.health import HealthService
 

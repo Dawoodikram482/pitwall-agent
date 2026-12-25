@@ -1,21 +1,30 @@
 """Pit Wall behind the agent contract: its card, and run requests answered by the strategist.
 
-A supervisor finds Pit Wall at ``GET /.well-known/agent-card.json`` and asks it questions
-with ``POST /v1/run`` (agent-core's contract). One skill, ``strategy.ask``: the input is
-the question; ``data.claims`` optionally names values to return separately; the result's
-``data`` carries the claims, the grounding check and the tool calls behind the answer.
+A supervisor finds Pit Wall at ``GET /.well-known/agent-card.json`` and calls it with
+``POST /v1/run`` (agent-core's contract). Two skills:
+
+- ``strategy.ask``: the input is the question; ``data.claims`` optionally names values to
+  return separately; the result's ``data`` carries the claims, the grounding check and the
+  tool calls behind the answer.
+- ``race.debrief`` (PW-19): ``data`` names the race (session key, meeting name, year); the
+  output is the debrief in Markdown and ``data`` says how each section was checked. n8n
+  calls it after each race; the ingest service stores the draft.
 """
 
-from typing import Any, Protocol
+from collections.abc import Awaitable
+from typing import Any
 
 from agent_core.contract import AgentCard, AgentError, AgentProvider, AgentSkill, RunRequest, RunResult
 from agent_core.llm import AllProvidersFailedError, LLMError, NoProvidersConfiguredError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pitwall_agent import __version__
+from pitwall_agent.debrief import Debrief, Debriefer, RaceRef
+from pitwall_agent.domain.ports import Asks
 from pitwall_agent.strategist.models import ClaimSpec, StrategistAnswer
 
 SKILL_ID = "strategy.ask"
+DEBRIEF_SKILL_ID = "race.debrief"
 REPOSITORY = "https://github.com/Dawoodikram482/pitwall-agent"
 
 
@@ -30,14 +39,6 @@ class AskInput(BaseModel):
     include_tool_results: bool = Field(
         default=False, description="Return every tool call's full result (large) in data.tool_calls."
     )
-
-
-class Asks(Protocol):
-    """What the agent needs from the strategist (``Strategist`` is one)."""
-
-    async def ask(self, question: str, claims: list[ClaimSpec]) -> StrategistAnswer:
-        """Answer a question."""
-        ...
 
 
 CARD = AgentCard(
@@ -67,7 +68,20 @@ CARD = AgentCard(
                 "Which compounds did Norris use in Monza 2026, and when did he stop?",
             ],
             input_schema=AskInput.model_json_schema(),
-        )
+        ),
+        AgentSkill(
+            id=DEBRIEF_SKILL_ID,
+            name="Write a race debrief",
+            description=(
+                "Write a short Markdown debrief of one finished race: result, tyre strategies and "
+                "pit stops, safety cars and key moments, pace. Each section is answered from the "
+                "race data and checked like any answer; sections with unchecked numbers are flagged. "
+                "Takes a minute or two."
+            ),
+            tags=["formula-1", "race-debrief", "report"],
+            examples=["2026 Qatar Grand Prix"],
+            input_schema=RaceRef.model_json_schema(),
+        ),
     ],
 )
 
@@ -108,26 +122,55 @@ class PitWallAgent:
         return CARD
 
     async def run(self, request: RunRequest) -> RunResult:
-        """Answer ``request.input`` with the strategist."""
+        """Answer a question, or write a debrief, with the strategist."""
         if self._strategist is None:
             raise AgentError("not_ready", self._reason, retryable=True)
-        try:
-            options = AskInput.model_validate(request.data)
-        except ValidationError as error:
-            raise AgentError(
-                "invalid_input", f"Invalid data for {SKILL_ID}: {error}", status_code=400
-            ) from error
-        try:
-            answer = await self._strategist.ask(request.input, options.claims)
-        except NoProvidersConfiguredError as error:
-            raise AgentError("llm_not_configured", "No LLM provider has a key.") from error
-        except AllProvidersFailedError as error:
-            wait = error.retry_after_s
-            hint = f" Retry in {wait:.0f} s." if wait is not None else ""
-            raise AgentError("llm_unavailable", f"{error}{hint}", retryable=True) from error
-        except LLMError as error:
-            raise AgentError("llm_error", str(error)) from error
+        if request.skill == DEBRIEF_SKILL_ID:
+            race = _parse(RaceRef, request)
+            debrief = await _llm_errors(Debriefer(self._strategist).write(race))
+            return RunResult.completed(request, debrief.markdown, debrief_data(debrief))
+        options = _parse(AskInput, request)
+        answer = await _llm_errors(self._strategist.ask(request.input, options.claims))
         return RunResult.completed(request, answer.text, result_data(answer, options.include_tool_results))
+
+
+def _parse[M: BaseModel](model: type[M], request: RunRequest) -> M:
+    """``request.data`` as ``model``, or a 400 that says what is wrong."""
+    try:
+        return model.model_validate(request.data)
+    except ValidationError as error:
+        raise AgentError(
+            "invalid_input", f"Invalid data for {request.skill}: {error}", status_code=400
+        ) from error
+
+
+async def _llm_errors[T](work: Awaitable[T]) -> T:
+    """Await ``work``, turning LLM failures into contract errors with stable codes."""
+    try:
+        return await work
+    except NoProvidersConfiguredError as error:
+        raise AgentError("llm_not_configured", "No LLM provider has a key.") from error
+    except AllProvidersFailedError as error:
+        wait = error.retry_after_s
+        hint = f" Retry in {wait:.0f} s." if wait is not None else ""
+        raise AgentError("llm_unavailable", f"{error}{hint}", retryable=True) from error
+    except LLMError as error:
+        raise AgentError("llm_error", str(error)) from error
+
+
+def debrief_data(debrief: Debrief) -> dict[str, Any]:
+    """``RunResult.data`` for a debrief: the race, each section's check, and the cost."""
+    return {
+        "race": debrief.race.model_dump(),
+        "title": f"{debrief.race.title}: race debrief",
+        "grounded": debrief.grounded,
+        "sections": [
+            s.model_dump(include={"id", "title", "grounded", "ungrounded", "tool_calls"})
+            for s in debrief.sections
+        ],
+        "written_on": debrief.written_on.isoformat(),
+        "llm": {"calls": sum(s.llm_calls for s in debrief.sections), "tokens": debrief.tokens},
+    }
 
 
 def result_data(answer: StrategistAnswer, include_tool_results: bool) -> dict[str, Any]:

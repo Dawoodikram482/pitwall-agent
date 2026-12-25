@@ -19,6 +19,7 @@ number it quotes comes from a tool result. This repository also holds the agent'
 | PW-18 | Grounding verifier: every number traced to a tool result | Done (0.3.0) |
 | PW-22 | Agent contract: an AgentCard and a run API for the future supervisor | Done (0.4.0) |
 | PW-33, PW-34 | Model pool, session lookup in code and half the tokens per question | Done (0.5.0) |
+| PW-19 | Post-race debrief, written after every race and saved as a draft | Done (0.6.0) |
 
 ## The strategist
 
@@ -108,11 +109,31 @@ curl -X POST http://127.0.0.1:8000/v1/run -H "content-type: application/json" \
 
 | | |
 | --- | --- |
-| Card | `GET /.well-known/agent-card.json`: A2A Agent Card shape; one skill, `strategy.ask`, with examples and its input schema |
+| Card | `GET /.well-known/agent-card.json`: A2A Agent Card shape; two skills, `strategy.ask` and `race.debrief`, with examples and input schemas |
 | Run | `POST /v1/run`: `input` is the question; optional `data.claims` (`[{"name", "description"}]`) and `data.include_tool_results` |
 | Result | `output` is the answer; `data` has `claims`, `grounded`, `ungrounded`, `revisions`, `findings`, `tool_calls`, `rounds`, `stopped` and `llm` (calls, tokens, models) |
 | Ready | `GET /ready`: 200 `{"status": "ready"}`, or 503 `{"status": "not_ready", "reason": ...}` |
 | Failures | Always a `RunResult` with an error code: `not_ready` and `llm_unavailable` (503, retryable), `invalid_input` (400), `unknown_skill` (404), `llm_not_configured`, `internal` (500) |
+
+### Race debriefs
+
+`race.debrief` writes a short Markdown report of one finished race (PW-19). n8n asks for it
+after each race (see pitwall-ingest's `docs/automation.md`), and the ingest service stores
+it as a draft for you to review.
+
+```bash
+curl -X POST http://127.0.0.1:8000/v1/run -H "content-type: application/json" -d '{
+  "skill": "race.debrief", "input": "2026 Qatar Grand Prix",
+  "data": {"session_key": 9970, "meeting_name": "Qatar Grand Prix", "year": 2026}}'
+```
+
+It is four questions to the strategist, one per section (result; strategy and pit stops;
+safety cars and key moments; pace), each answered and grounding-checked like any question.
+The headings and the closing "how this was written" line are written in code. A section
+whose numbers are not all in the data gets a "Check before publishing" note naming them;
+`data.sections` gives each section's check, `data.llm` the cost. If any section cannot be
+answered (for example every model rate-limited), the run fails as a whole with
+`llm_unavailable`, so nothing half-written is saved. Why sections: [ADR 7](docs/adr/0007-debrief-from-grounded-sections.md).
 
 The strategist (LLM gateway and pitwall-mcp connection) opens when the service starts and
 closes when it stops. If it cannot connect (no LLM key, pitwall-mcp not starting), the
@@ -238,6 +259,7 @@ Copy `.env.example` to `.env` and adjust. `.env` is git-ignored.
 - [ADR 4: A LangGraph loop with JSON-planned tool calls](docs/adr/0004-langgraph-json-planned-tool-calls.md)
 - [ADR 5: A deterministic grounding verifier](docs/adr/0005-deterministic-grounding-verifier.md)
 - [ADR 6: Lookups in code with a fallback, and the answer written in analyse](docs/adr/0006-token-diet.md)
+- [ADR 7: A debrief written as grounded sections](docs/adr/0007-debrief-from-grounded-sections.md)
 - The agent contract itself: [agent-core ADR 8](https://github.com/Dawoodikram482/agent-core/blob/main/docs/adr/0008-agent-contract.md)
 
 ## License
