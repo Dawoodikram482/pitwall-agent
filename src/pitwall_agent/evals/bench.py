@@ -7,8 +7,8 @@ real models and the real data::
     uv run poe bench --only q01,q31,q34   # chosen questions
     uv run poe bench --output bench.json  # also keep every answer
 
-The full evaluation (all 40 questions, with Langfuse traces and a report) is PW-21; this
-uses the same questions, answer key and scoring.
+The full evaluation (all 40 questions, with Langfuse traces and a report) is ``poe eval``
+(:mod:`.run`); this uses the same questions, answer key and scoring.
 """
 
 import argparse
@@ -56,6 +56,7 @@ class Run:
     grounding: float = 0.0
     llm_calls: int = 0
     prompt_tokens: int = 0
+    cached_prompt_tokens: int = 0
     completion_tokens: int = 0
     revisions: int = 0
     resolved: int = 0
@@ -87,6 +88,7 @@ def run_of(question: Question, expected: dict[str, object], answer: StrategistAn
         grounding=scored.grounding,
         llm_calls=len(answer.llm_steps),
         prompt_tokens=sum(s.prompt_tokens for s in answer.llm_steps),
+        cached_prompt_tokens=answer.cached_prompt_tokens,
         completion_tokens=sum(s.completion_tokens for s in answer.llm_steps),
         revisions=answer.revisions,
         resolved=len(answer.resolved),
@@ -114,16 +116,16 @@ async def bench(strategist: Answers, questions: Sequence[Question], key: AnswerK
 def render(runs: Sequence[Run]) -> str:
     """A Markdown table, one row per question, then the means."""
     lines = [
-        "| Question | Kind | Correct | Tools | Grounded | LLM calls | Tokens | Seconds | Models |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Question | Kind | Correct | Tools | Grounded | LLM calls | Tokens | Cached | Seconds | Models |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for r in runs:
         if r.error:
-            lines.append(f"| {r.question_id} | {r.category} | failed: {r.error} | | | | | {r.seconds} | |")
+            lines.append(f"| {r.question_id} | {r.category} | failed: {r.error} | | | | | | {r.seconds} | |")
             continue
         lines.append(
             f"| {r.question_id} | {r.category} | {r.correctness:.2f} | {r.tool_use:.2f} | {r.grounding:.2f} "
-            f"| {r.llm_calls} | {r.tokens} | {r.seconds} | {', '.join(r.models)} |"
+            f"| {r.llm_calls} | {r.tokens} | {r.cached_prompt_tokens} | {r.seconds} | {', '.join(r.models)} |"
         )
     done = [r for r in runs if not r.error]
     if done:
@@ -132,6 +134,7 @@ def render(runs: Sequence[Run]) -> str:
             f"| **mean** ({n} answered) | | {sum(r.correctness for r in done) / n:.2f} "
             f"| {sum(r.tool_use for r in done) / n:.2f} | {sum(r.grounding for r in done) / n:.2f} "
             f"| {sum(r.llm_calls for r in done) / n:.1f} | {sum(r.tokens for r in done) / n:.0f} "
+            f"| {sum(r.cached_prompt_tokens for r in done) / n:.0f} "
             f"| {sum(r.seconds for r in done) / n:.1f} | |"
         )
     return "\n".join(lines)

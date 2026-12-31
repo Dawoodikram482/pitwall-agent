@@ -75,9 +75,14 @@ class LLMStep(Model):
     provider: str
     model: str
     prompt_tokens: int = 0
+    cached_prompt_tokens: int = Field(
+        default=0, description="Prompt tokens the provider served from its prompt cache."
+    )
     completion_tokens: int = 0
     latency_ms: float = 0.0
-    cached: bool = False
+    cached: bool = Field(
+        default=False, description="Answered from the local response cache, not the provider."
+    )
 
 
 class StrategistAnswer(Model):
@@ -110,3 +115,8 @@ class StrategistAnswer(Model):
     def tokens(self) -> int:
         """Prompt plus completion tokens over every model call."""
         return sum(s.prompt_tokens + s.completion_tokens for s in self.llm_steps)
+
+    @property
+    def cached_prompt_tokens(self) -> int:
+        """Prompt tokens served from the provider's prompt cache, over every model call."""
+        return sum(s.cached_prompt_tokens for s in self.llm_steps)

@@ -367,7 +367,11 @@ async def test_plan_and_analyse_reason_at_low_effort_and_answer_does_not() -> No
 
     await strategist(llm).ask("Who won?")
 
-    assert llm.options == [{"reasoning_effort": "low"}, {"reasoning_effort": "low"}, {}]
+    assert llm.options == [
+        {"reasoning_effort": "low", "name": "strategist.plan"},
+        {"reasoning_effort": "low", "name": "strategist.analyse"},
+        {"name": "strategist.answer"},
+    ], "each call is named after its step, for its trace"
 
 
 async def test_no_reasoning_effort_sends_none() -> None:
@@ -375,7 +379,7 @@ async def test_no_reasoning_effort_sends_none() -> None:
 
     await strategist(llm, reasoning_effort=None).ask("Hello?")
 
-    assert llm.options == [{}, {}]
+    assert llm.options == [{"name": "strategist.plan"}, {"name": "strategist.answer"}]
 
 
 async def test_the_answer_step_has_the_rules_but_not_the_tool_catalog() -> None:

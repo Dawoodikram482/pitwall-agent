@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pitwall_agent.domain.tool_calls import ToolCall
 
 __all__ = [
+    "SQL_TOOL",
     "TOOLS",
     "AgentAnswer",
     "AnswerKey",
@@ -29,6 +30,10 @@ TOOLS = (
     "pit_loss",
     "simulate_strategy",
 )
+"""The tools the answer key is computed with; questions name these as expected tools."""
+
+SQL_TOOL = "ask_sql"
+"""The text-to-SQL tool (PW-26). It can stand in for the tools above: see :mod:`.scoring`."""
 
 
 class Model(BaseModel):

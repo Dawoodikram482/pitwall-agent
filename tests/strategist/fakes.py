@@ -121,7 +121,7 @@ class ScriptedLLM:
             raise reply
         data = reply if isinstance(reply, BaseModel) else reply(messages[-1].content)
         assert isinstance(data, schema), f"script gave {type(data).__name__}, step wanted {schema.__name__}"
-        usage = TokenUsage(prompt_tokens=100, completion_tokens=20, total_tokens=120)
+        usage = TokenUsage(prompt_tokens=100, completion_tokens=20, total_tokens=120, cached_prompt_tokens=60)
         result = ChatResult(
             text="{}", provider="groq", model="gpt-oss", usage=usage, latency_ms=5.0, attempts=1
         )

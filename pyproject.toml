@@ -1,6 +1,6 @@
 [project]
 name = "pitwall-agent"
-version = "0.6.2"
+version = "0.7.0"
 description = "Pit Wall: the AI race strategist agent, its evaluations and debriefs"
 readme = "README.md"
 license = "MIT"
@@ -9,7 +9,7 @@ authors = [{ name = "Dawoodikram482" }]
 keywords = ["formula-1", "f1", "ai-agent", "llm", "evaluation", "mcp", "langgraph", "python"]
 requires-python = ">=3.12"
 dependencies = [
-    "agent-avenger-core[http]>=0.6.2",
+    "agent-avenger-core[http,langfuse]>=0.7.0",
     "fastapi>=0.143.0",
     "langgraph>=1.3.3",
     "mcp>=2.3.0",
@@ -50,6 +50,7 @@ dev = { cmd = "uvicorn pitwall_agent.api.app:serve_app --factory --reload", help
 hooks = { cmd = "pre-commit install", help = "Install the git pre-commit hooks" }
 bench = { cmd = "python -m pitwall_agent.evals.bench", help = "Ask five eval questions; report scores, tokens and seconds" }
 ask = { cmd = "python -m pitwall_agent.strategist", help = "Ask the strategist a question: uv run poe ask \"Who won Singapore 2026?\"" }
+eval = { cmd = "python -m pitwall_agent.evals.run", help = "Run the full eval (resumable): uv run poe eval --run r2; traces to Langfuse when configured" }
 eval-key = { cmd = "python -m pitwall_agent.evals.answer_key", help = "Recompute evals/strategy/answers.json through the Pit Wall MCP server" }
 
 # ---------------------------------------------------------------------------
