@@ -1,0 +1,33 @@
+{
+  "run": "r2",
+  "question_set": "pitwall-strategy",
+  "question_set_version": 1,
+  "answer_key_generated": "2026-12-16",
+  "pitwall_agent": "0.7.0",
+  "agent_core": "0.7.0",
+  "server": "pitwall 0.7.0",
+  "pool": [
+    "groq:openai/gpt-oss-120b"
+  ],
+  "limits": {
+    "max_rounds": 4,
+    "max_tool_calls": 12,
+    "result_chars": 6000,
+    "context_chars": 30000,
+    "max_revisions": 2,
+    "reasoning_effort": "low"
+  },
+  "tracing": true,
+  "sittings": [
+    {
+      "started": "2026-12-31T00:22:10+00:00",
+      "answered": 0,
+      "stopped": "interrupted"
+    },
+    {
+      "started": "2026-12-31T00:25:21+00:00",
+      "answered": 40,
+      "stopped": "finished"
+    }
+  ]
+}

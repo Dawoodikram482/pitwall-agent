@@ -450,7 +450,12 @@ async def _sitting(
                     f"run {args.run!r} was started with another setup ({'; '.join(changed)}); "
                     "start a new run name to change it"
                 )
-            current = current.model_copy(update={"sittings": saved.sittings})
+            # A sitting still marked running ended without saying why (a crash, Ctrl+C).
+            sittings = [
+                s.model_copy(update={"stopped": "interrupted"}) if s.stopped == "running" else s
+                for s in saved.sittings
+            ]
+            current = current.model_copy(update={"sittings": sittings})
         records = store.records()
         pending = to_do(_select(questions, args.only), records, retry_failed=args.retry_failed)
         if args.limit is not None:

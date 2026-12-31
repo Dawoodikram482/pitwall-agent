@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-31
+
+### Added
+
+- The R2 evaluation results: `evals/strategy/runs/r2/` (answers with every tool result,
+  `run.json`, `report.md`) and a results section in the README. 38 of 40 questions fully
+  right (95%, 95% CI 83% to 99%), every answer grounded, in one sitting on Groq's free tier.
+
+### Fixed
+
+- A sitting that ended without saying why (a crash, Ctrl+C) is recorded as `interrupted`
+  instead of staying `running`.
+
 ## [0.7.1] - 2026-12-31
 
 ### Fixed

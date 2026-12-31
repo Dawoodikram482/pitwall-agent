@@ -3,6 +3,7 @@
 import json
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from pitwall_agent.domain.tool_calls import ToolCall
 from pitwall_agent.evals import run
 from pitwall_agent.evals.answer_key import load_key, load_questions
 from pitwall_agent.evals.report import percentile, render_run, wilson
+from pitwall_agent.strategist import limits_from
 from pitwall_agent.strategist.models import ClaimSpec, LLMStep, StrategistAnswer
 from tests.langfuse_collector import collector
 
@@ -282,6 +284,19 @@ def test_main_stops_on_quota_then_resumes_and_writes_the_report(
     assert "nothing left to ask" in capsys.readouterr().out
     assert len(json.loads((tmp_path / "r2" / "run.json").read_text(encoding="utf-8"))["sittings"]) == 2
     assert run.main(["--run", "r2", "--runs", str(tmp_path), "--report"]) == 0
+
+
+def test_a_sitting_that_never_finished_is_marked_interrupted(
+    command: list[FakeStrategist], tmp_path: Path
+) -> None:
+    crashed = run.Sitting(started="2026-12-31T00:22:10+00:00")
+    setup = info(run="r2", pool=["groq:openai/gpt-oss-120b"], server="pitwall-mcp 0.9.0", sittings=[crashed])
+    run.Store(tmp_path / "r2").save_info(setup.model_copy(update={"limits": asdict(limits_from(Settings()))}))
+
+    run.main(["--run", "r2", "--runs", str(tmp_path), "--only", "q01"])
+
+    saved = json.loads((tmp_path / "r2" / "run.json").read_text(encoding="utf-8"))
+    assert saved["sittings"][0]["stopped"] == "interrupted"
 
 
 def test_main_refuses_a_changed_setup_and_names_unknown_questions(
