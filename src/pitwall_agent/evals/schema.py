@@ -5,6 +5,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pitwall_agent.domain.tool_calls import ToolCall
+from pitwall_agent.strategist.claim_types import kind_of
+from pitwall_agent.strategist.models import ClaimSpec
 
 __all__ = [
     "SQL_TOOL",
@@ -15,6 +17,7 @@ __all__ = [
     "Question",
     "QuestionSet",
     "ToolCall",
+    "claim_specs",
 ]
 
 Category = Literal["results", "strategy", "pit_stops", "neutralisations", "pace", "what_if"]
@@ -87,6 +90,14 @@ class Question(Model):
         if missing:
             raise ValueError(f"{self.id}: facts use tools not in expected_tools: {sorted(missing)}")
         return self
+
+
+def claim_specs(question: "Question", expected: dict[str, Any]) -> list[ClaimSpec]:
+    """The claims to ask the agent for, each typed like its answer-key value."""
+    return [
+        ClaimSpec(name=f.name, description=f.description, type=kind_of(expected.get(f.name)))
+        for f in question.facts
+    ]
 
 
 class QuestionSet(Model):

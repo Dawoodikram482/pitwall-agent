@@ -46,7 +46,7 @@ from pitwall_agent.config import Settings
 from pitwall_agent.domain.tool_calls import ToolCall
 from pitwall_agent.evals.answer_key import ANSWERS, QUESTIONS, ROOT, load_key, load_questions
 from pitwall_agent.evals.report import render_run
-from pitwall_agent.evals.schema import AgentAnswer, AnswerKey, Question, QuestionSet
+from pitwall_agent.evals.schema import AgentAnswer, AnswerKey, Question, QuestionSet, claim_specs
 from pitwall_agent.evals.scoring import Score, score
 from pitwall_agent.mcp_client import ServerStartError, first_error
 from pitwall_agent.strategist import ClaimSpec, StrategistAnswer, limits_from, open_strategist
@@ -272,7 +272,7 @@ async def ask_one(
         LLMError: Only when every provider is rate limited (see :func:`quota_wait`); any other
             model failure is recorded as a failed answer.
     """
-    claims = [ClaimSpec(name=f.name, description=f.description) for f in question.facts]
+    claims = claim_specs(question, expected)
     metadata = {"run": run, "question": question.id, "difficulty": question.difficulty, "race": question.race}
     started = clock()
     with tracing.span(

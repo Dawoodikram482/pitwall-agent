@@ -5,6 +5,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from pitwall_agent.domain.tool_calls import ToolCall
+from pitwall_agent.strategist.claim_types import ClaimType
 
 
 class Model(BaseModel):
@@ -18,6 +19,10 @@ class ClaimSpec(Model):
 
     name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     description: str
+    type: ClaimType | None = Field(
+        default=None,
+        description="The kind of value wanted; an answer whose claim cannot be it is sent back for revision.",
+    )
 
 
 class PlannedCall(Model):
