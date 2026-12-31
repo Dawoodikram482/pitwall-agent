@@ -327,13 +327,16 @@ class StrategistGraph:
         options: dict[str, Any] = {}
         if reasoning and self._limits.reasoning_effort:
             options["reasoning_effort"] = self._limits.reasoning_effort
-        reply = await self._llm.chat_json(messages, schema, temperature=0.0, **options)
+        reply = await self._llm.chat_json(
+            messages, schema, temperature=0.0, name=f"strategist.{step}", **options
+        )
         result = reply.result
         record = LLMStep(
             step=step,
             provider=result.provider,
             model=result.model,
             prompt_tokens=result.usage.prompt_tokens,
+            cached_prompt_tokens=result.usage.cached_prompt_tokens,
             completion_tokens=result.usage.completion_tokens,
             latency_ms=result.latency_ms,
             cached=result.cached,

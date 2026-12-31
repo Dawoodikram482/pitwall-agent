@@ -5,7 +5,7 @@ import pytest
 from pitwall_agent.evals.answer_key import load_key, load_questions
 from pitwall_agent.evals.report import by_category, render, summarise
 from pitwall_agent.evals.schema import AgentAnswer, Fact, ToolCall
-from pitwall_agent.evals.scoring import matches, score, score_all
+from pitwall_agent.evals.scoring import Score, matches, score, score_all
 
 QUESTIONS = load_questions()
 KEY = load_key()
@@ -120,3 +120,32 @@ def test_report() -> None:
     assert "| All | 40 | 1 |" in text
     assert "- **q01**: winner: expected 'VER', got None" in text
     assert summarise([]).correctness == 0.0
+
+
+# --- ask_sql as valid tool use (PW-21) -----------------------------------------------------------
+
+
+def _sql_case(claims_right: bool, sql_ok: bool = True) -> Score:
+    question = QUESTIONS.question("q01")
+    expected = KEY.answers["q01"]
+    claims = {f.name: expected[f.name] if claims_right else "nobody" for f in question.facts}
+    sql = ToolCall(name="ask_sql", arguments={"question": "who won"}, result={"rows": []})
+    if not sql_ok:
+        sql = ToolCall(name="ask_sql", arguments={"question": "who won"}, error="refused")
+    return score(question, expected, AgentAnswer(question_id="q01", text="", claims=claims, tool_calls=[sql]))
+
+
+def test_a_correct_answer_through_ask_sql_counts_as_using_the_tools() -> None:
+    result = _sql_case(claims_right=True)
+
+    assert result.tool_use == 1.0
+    assert result.via_sql == QUESTIONS.question("q01").expected_tools
+    assert result.missing_tools == []
+    assert result.tools_called == ["ask_sql"]
+
+
+def test_ask_sql_does_not_stand_in_when_the_facts_are_wrong_or_it_failed() -> None:
+    for result in (_sql_case(claims_right=False), _sql_case(claims_right=True, sql_ok=False)):
+        assert result.tool_use == 0.0
+        assert result.via_sql == []
+        assert result.missing_tools == QUESTIONS.question("q01").expected_tools

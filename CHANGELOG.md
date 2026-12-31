@@ -6,6 +6,32 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-30
+
+### Added
+
+- `uv run poe eval --run <name>`: the full evaluation (PW-21). All 40 questions, one at a
+  time; every answer appended to `evals/strategy/runs/<name>/answers.jsonl` as it is scored.
+  When the free quota runs out the run stops cleanly (exit code 3), says when it resets, and
+  the same command carries on. One model per run (the first `LLM_PROVIDERS` entry, or
+  `--providers`); resuming with another setup is refused. The local response cache is off.
+  `report.md`: accuracy with 95% Wilson intervals overall, by kind and by difficulty;
+  grounding, tool use, latency p50/p95, tokens with the prompt-cache share, tool calls, every
+  miss with its trace link, and the setup.
+- Langfuse traces: each strategist question is a `strategist` span with its model calls
+  (named `strategist.plan`, `.analyse`, `.answer`) and every tool call as a tool span,
+  including the session resolver's. In the eval each question is one trace, tagged with the
+  run, kind and difficulty, with scores for passed, correctness, grounding and tool use.
+- Prompt-cache hits: `LLMStep.cached_prompt_tokens` and `StrategistAnswer.cached_prompt_tokens`
+  (Groq does not count them against its limits); `poe bench` shows them.
+
+### Changed
+
+- Tool use: an expected tool the agent did not call still counts when it called `ask_sql`
+  successfully and every fact that tool would have given is right (`Score.via_sql` lists
+  them; `Score.tools_called` lists what was called).
+- Requires agent-core 0.7.0 with its `langfuse` extra.
+
 ## [0.6.2] - 2026-12-25
 
 ### Fixed

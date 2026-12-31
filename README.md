@@ -168,10 +168,46 @@ An answer is scored on three things:
 | Score | Meaning |
 | --- | --- |
 | Correctness | Share of facts stated correctly (exactly, within a tolerance for numbers, or the same list); a question passes when all are |
-| Tool use | Share of the question's expected tools the agent called |
+| Tool use | Share of the question's expected tools the agent used; a tool counts when the agent got the same data through `ask_sql` and every fact from it is right |
 | Grounding | Share of numbers in the answer's text found in a tool result it received (lap times count as seconds, years are ignored) |
 
-The agent (PW-17) is run against the set in PW-21, with traces in Langfuse.
+### Running the full evaluation
+
+```bash
+uv run poe eval --run r2              # start the run, or carry on where it stopped
+uv run poe eval --run r2 --limit 10   # at most ten more questions now
+uv run poe eval --run r2 --report     # rebuild the report only, no model calls
+```
+
+The 40 questions are asked one at a time. Each answer is appended to
+`evals/strategy/runs/<run>/answers.jsonl` as soon as it is scored, so a run can stop at any
+point and lose nothing. The free Groq quota (200K tokens a day per model) does not cover all
+40 in one go, so when every provider is rate limited for longer than `--max-wait` (120 s)
+the run stops, prints when the quota resets and exits with code 3; the same command carries
+on from the next question. Short per-minute limits are waited out.
+
+- **One model per run.** The run uses only the first entry of `LLM_PROVIDERS`
+  (`--providers` names another pool), so running out of quota stops the run rather than
+  switching to a smaller model halfway. Resuming with another pool, question set or answer
+  key is refused; start a new run name instead.
+- **Real numbers.** The local response cache is off for the run: latency and tokens are what
+  the provider did.
+- **Prompt caching.** Groq caches repeated prompt prefixes and does not count cached tokens
+  against its rate limits. Each step's prompt starts with the same schema and system prompt,
+  so most of every prompt is cached; the report shows how much (cached tokens per call are
+  also on every Langfuse generation as `input_cached_tokens`).
+- **Langfuse.** With `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` set,
+  every question is one trace (`eval q01`): the strategist's model calls
+  (`strategist.plan`, `strategist.analyse`, `strategist.answer`) and tool calls inside it,
+  tagged `eval`, `run:<run>`, its kind and difficulty, in session `eval-<run>`, with four
+  scores: passed, correctness, grounding and tool use. A question cut off by the quota leaves
+  an error trace and gets a fresh one when it is asked again.
+
+`report.md` next to the answers is rebuilt after every sitting: accuracy (every fact right)
+with a 95% Wilson interval, overall, by kind and by difficulty; facts right, grounding and tool
+use; latency (median, p95); tokens per question, how many came from the prompt cache and how
+many counted against the limits; tool calls; every miss with a link to its trace; and the
+setup (versions, model, limits, sittings). `run.json` holds the setup.
 
 ## Quickstart
 
@@ -201,6 +237,7 @@ Run `uv run poe` to list them.
 | `uv run poe check` | Everything CI runs: lint, type check, tests |
 | `uv run poe ask "..."` | Ask the strategist (needs an LLM key and the Pit Wall server) |
 | `uv run poe bench` | Five eval questions on the real models: scores, LLM calls, tokens and seconds per question |
+| `uv run poe eval --run r2` | The full evaluation, resumable, traced in Langfuse; writes `evals/strategy/runs/r2/report.md` |
 | `uv run poe lint` | ruff lint and format check |
 | `uv run poe format` | Fix lint issues and format the code |
 | `uv run poe typecheck` | mypy --strict on `src`, `tests` and `scripts` |
@@ -250,6 +287,8 @@ Copy `.env.example` to `.env` and adjust. `.env` is git-ignored.
 | `STRATEGIST_REASONING_EFFORT` | `low` | `reasoning_effort` for plan and analyse; `default` sends none |
 | `STRATEGIST_RESOLVE_SESSIONS` | `true` | Match race names in the question to sessions before planning |
 | `STRATEGIST_MAX_REVISIONS` | `2` | Times an answer with ungrounded numbers is sent back |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | - | Langfuse project keys; tracing is off without them |
+| `LANGFUSE_BASE_URL` | Langfuse Cloud (EU) | Langfuse host, e.g. `https://cloud.langfuse.com` |
 
 ## Design decisions
 
@@ -260,6 +299,7 @@ Copy `.env.example` to `.env` and adjust. `.env` is git-ignored.
 - [ADR 5: A deterministic grounding verifier](docs/adr/0005-deterministic-grounding-verifier.md)
 - [ADR 6: Lookups in code with a fallback, and the answer written in analyse](docs/adr/0006-token-diet.md)
 - [ADR 7: A debrief written as grounded sections](docs/adr/0007-debrief-from-grounded-sections.md)
+- [ADR 8: A resumable eval run, one model, one trace per question](docs/adr/0008-resumable-traced-eval-run.md)
 - The agent contract itself: [agent-core ADR 8](https://github.com/Dawoodikram482/agent-core/blob/main/docs/adr/0008-agent-contract.md)
 
 ## License

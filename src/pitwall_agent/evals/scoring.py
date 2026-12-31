@@ -3,7 +3,11 @@
 - **Correctness**: the share of the question's facts the answer states correctly (exact,
   within tolerance for numbers, or the same list in order). A question passes when every
   fact is correct.
-- **Tool use**: the share of the question's expected tools the agent called.
+- **Tool use**: the share of the question's expected tools the agent used. An expected tool
+  it did not call still counts when the agent got the same data another way: it called
+  ``ask_sql`` successfully and every fact that tool's data answers is correct (for an
+  expected tool behind no fact, every fact of the question). Those are listed in
+  ``via_sql``, so the report shows how often SQL stood in.
 - **Grounding**: the share of numbers in the answer's text found in what the agent had: its
   tool results, its call arguments and the question (to the precision written; lap times
   like 1:35.202 count as seconds; years are ignored). The rules live in
@@ -15,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pitwall_agent import grounding
-from pitwall_agent.evals.schema import AgentAnswer, AnswerKey, Fact, Question, QuestionSet
+from pitwall_agent.evals.schema import SQL_TOOL, AgentAnswer, AnswerKey, Fact, Question, QuestionSet
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,8 @@ class Score:
     grounding: float
     facts: list[FactScore] = field(default_factory=list)
     missing_tools: list[str] = field(default_factory=list)
+    via_sql: list[str] = field(default_factory=list)
+    tools_called: list[str] = field(default_factory=list)
     ungrounded: list[str] = field(default_factory=list)
 
     @property
@@ -58,8 +64,18 @@ def score(question: Question, expected: dict[str, Any], answer: AgentAnswer) -> 
         )
         for f in question.facts
     ]
-    called = {call.name for call in answer.tool_calls}
-    missing = [tool for tool in question.expected_tools if tool not in called]
+    called = list(dict.fromkeys(call.name for call in answer.tool_calls))
+    sql_ok = any(call.name == SQL_TOOL and call.ok for call in answer.tool_calls)
+    via_sql: list[str] = []
+    missing: list[str] = []
+    for tool in question.expected_tools:
+        if tool in called:
+            continue
+        backed = [f for f, spec in zip(facts, question.facts, strict=True) if spec.tool == tool] or facts
+        if sql_ok and all(f.correct for f in backed):
+            via_sql.append(tool)
+        else:
+            missing.append(tool)
     checked = grounding.check(answer.text, answer.tool_calls, question=question.question)
     return Score(
         question_id=question.id,
@@ -69,6 +85,8 @@ def score(question: Question, expected: dict[str, Any], answer: AgentAnswer) -> 
         grounding=checked.score,
         facts=facts,
         missing_tools=missing,
+        via_sql=via_sql,
+        tools_called=called,
         ungrounded=checked.ungrounded_raw,
     )
 
