@@ -203,6 +203,32 @@ on from the next question. Short per-minute limits are waited out.
   scores: passed, correctness, grounding and tool use. A question cut off by the quota leaves
   an error trace and gets a fresh one when it is asked again.
 
+### Results: run r2 (release R2)
+
+The strategist (gpt-oss-120b on Groq's free tier, 2.1 model calls a question) on all 40
+questions, from [`evals/strategy/runs/r2/report.md`](evals/strategy/runs/r2/report.md):
+
+| Measure | Result |
+| --- | --- |
+| Accuracy (every fact right) | **38/40 = 95%** (95% CI 83% to 99%) |
+| Facts right | 98% |
+| Fully grounded answers | 100% |
+| Tool use | 98% |
+| Seconds per question, median / p95 | 16.4 / 31.4 |
+| Tokens per question, median (counting against limits) | 5,230 (2,266) |
+| Prompt tokens served from Groq's cache | 55% |
+
+Strategy, pit stops, pace and what-if questions were all right. The two misses:
+
+- **q06**: the text says Hamilton finished 4th, but the structured claim `position` holds his
+  driver code (`HAM`) instead of `4`: the claim was filled from the wrong field.
+- **q25**: asked when the Las Vegas safety car came in, the agent read the lap-by-lap
+  history instead of the race result's safety-car periods and gave lap 24 (the data marks
+  lap 25 too).
+
+The whole run took one sitting of about 15 minutes, well inside the free daily quota,
+because over half of every prompt came from the cache.
+
 `report.md` next to the answers is rebuilt after every sitting: accuracy (every fact right)
 with a 95% Wilson interval, overall, by kind and by difficulty; facts right, grounding and tool
 use; latency (median, p95); tokens per question, how many came from the prompt cache and how
