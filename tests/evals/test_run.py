@@ -10,6 +10,7 @@ import pytest
 from agent_core import SettingsError, Tracing
 from agent_core.llm import AllProvidersFailedError, InvalidJSONResponseError
 from agent_core.llm.errors import ProviderFailure
+from agent_core.observability.tracing import Span
 
 from pitwall_agent.config import Settings
 from pitwall_agent.domain.tool_calls import ToolCall
@@ -306,3 +307,59 @@ def test_the_run_uses_one_model_unless_told_otherwise() -> None:
     assert run.eval_pool(configured, "gemini, groq") == ["gemini", "groq"]
     with pytest.raises(SettingsError, match=r"--providers: .*unknown provider"):
         run.eval_pool(configured, "nope")
+
+
+# --- Langfuse refusing the keys ------------------------------------------------------------------
+
+
+class RejectingClient:
+    """A Langfuse client whose keys are wrong: the auth check and trace links fail."""
+
+    def __init__(self, error: Exception | None = None, accepted: bool = False) -> None:
+        self.error = error
+        self.accepted = accepted
+
+    def auth_check(self) -> bool:
+        if self.error is not None:
+            raise self.error
+        return self.accepted
+
+
+class Unauthorized(Exception):  # noqa: N818 - shaped like Langfuse's UnauthorizedError
+    body = "Invalid credentials. Confirm that you've configured the correct host."
+
+
+def test_rejected_keys_stop_the_run_before_any_question(
+    command: list[FakeStrategist],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rejected = Tracing(enabled=True, client=RejectingClient(Unauthorized()))  # type: ignore[arg-type]
+    settings = Settings(_env_file=None, llm_providers="groq:openai/gpt-oss-120b")
+    monkeypatch.setattr(run, "bootstrap", lambda cls: (settings, rejected))
+
+    assert run.main(["--run", "r2", "--runs", str(tmp_path)]) == 1
+    error = capsys.readouterr().err
+    assert "Langfuse rejected the keys" in error
+    assert "Invalid credentials" in error
+    assert "https://us.cloud.langfuse.com" in error
+    assert command == [], "no strategist was opened, so no quota was spent"
+
+
+def test_the_auth_check_passes_or_says_why_it_failed() -> None:
+    run.check_tracing(OFF)
+    run.check_tracing(Tracing(enabled=True, client=RejectingClient(accepted=True)))  # type: ignore[arg-type]
+    with pytest.raises(run.TracingRejectedError, match="not set up"):
+        run.check_tracing(Tracing(enabled=True, client=RejectingClient()))  # type: ignore[arg-type]
+
+
+class BrokenLinkSpan(Span):
+    @property
+    def url(self) -> str | None:
+        raise Unauthorized
+
+
+def test_a_trace_link_that_fails_does_not_fail_the_question() -> None:
+    assert run.trace_url(BrokenLinkSpan()) is None
+    assert run.trace_url(Span()) is None

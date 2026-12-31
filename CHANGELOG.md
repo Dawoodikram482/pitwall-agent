@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-31
+
+### Fixed
+
+- `poe eval` checks the Langfuse keys before asking anything: wrong keys or the wrong
+  region now stop the run at once with a message saying what to check, instead of a
+  traceback after the first question. Without keys the run goes on untraced, as before.
+- A trace link Langfuse cannot give no longer stops a question; the answer is kept
+  without the link.
+
 ## [0.7.0] - 2026-12-30
 
 ### Added
