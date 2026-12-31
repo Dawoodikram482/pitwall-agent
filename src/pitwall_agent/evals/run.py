@@ -38,6 +38,7 @@ import anyio
 from agent_core import LLMSettings, SettingsError, Tracing, bootstrap, get_logger
 from agent_core import __version__ as agent_core_version
 from agent_core.llm import AllProvidersFailedError, LLMError, NoProvidersConfiguredError
+from agent_core.observability.tracing import Span
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pitwall_agent import __version__
@@ -138,6 +139,42 @@ class RunInfo(Model):
 
 class RunMismatchError(RuntimeError):
     """The run was started with another setup; resuming would mix results."""
+
+
+class TracingRejectedError(RuntimeError):
+    """Langfuse refused the configured keys, so the run's traces would be lost."""
+
+
+def check_tracing(tracing: Tracing) -> None:
+    """Make sure Langfuse accepts the keys before any quota is spent.
+
+    Raises:
+        TracingRejectedError: The keys or the host are wrong.
+    """
+    if tracing.client is None:
+        return
+    try:
+        accepted = tracing.client.auth_check()
+    except Exception as error:
+        reason = str(getattr(error, "body", None) or error).splitlines()[0][:200]
+        accepted = False
+    else:
+        reason = "the client is not set up"
+    if not accepted:
+        raise TracingRejectedError(
+            f"Langfuse rejected the keys ({reason}). Check LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY "
+            "in .env, and that LANGFUSE_BASE_URL is your project's region (EU: https://cloud.langfuse.com, "
+            "US: https://us.cloud.langfuse.com). Or remove the keys to run without traces."
+        )
+
+
+def trace_url(span: Span) -> str | None:
+    """The trace's link, or None if Langfuse cannot give one; never fails the question."""
+    try:
+        return span.url
+    except Exception as error:
+        log.warning("no trace link", error=type(error).__name__)
+        return None
 
 
 class Store:
@@ -251,7 +288,7 @@ async def ask_one(
             "category": question.category,
             "difficulty": question.difficulty,
             "trace_id": span.trace_id,
-            "trace_url": span.url,
+            "trace_url": trace_url(span),
         }
         try:
             answer = await strategist.ask(question.question, claims)
@@ -483,6 +520,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Report: {store.report_path}")
             return 0
         settings, tracing = bootstrap(Settings)
+        check_tracing(tracing)
         pool = eval_pool(settings.llm_providers, args.providers)
         settings = settings.model_copy(update={"llm_cache": "off", "llm_providers": pool})
         print(f"Models: {', '.join(pool)}")
@@ -500,6 +538,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         SettingsError,
         ServerStartError,
         RunMismatchError,
+        TracingRejectedError,
         FileNotFoundError,
         LLMError,
     ) as error:
