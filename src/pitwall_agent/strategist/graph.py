@@ -50,7 +50,7 @@ from pydantic import BaseModel
 from pitwall_agent import grounding
 from pitwall_agent.domain.tool_calls import ToolCall, ToolSpec
 from pitwall_agent.mcp_client import ToolCallError
-from pitwall_agent.strategist import compact, prompts
+from pitwall_agent.strategist import claim_types, compact, prompts
 from pitwall_agent.strategist.catalog import ToolCatalog
 from pitwall_agent.strategist.models import Analysis, ClaimSpec, Draft, LLMStep, Plan, PlannedCall
 from pitwall_agent.strategist.sessions import SessionResolver
@@ -129,6 +129,7 @@ class State(TypedDict, total=False):
     llm_steps: Annotated[list[LLMStep], operator.add]
     revisions: int
     ungrounded: list[str]
+    claim_problems: list[str]
     previous: str
     revise: bool
     resolved: list[str]
@@ -225,7 +226,8 @@ class StrategistGraph:
             calls_left,
             ungrounded=self._feedback(state),
             claims=state.get("claims", []),
-            previous=state.get("previous", "") if self._feedback(state) else "",
+            previous=state.get("previous", "") if self._revising(state) else "",
+            claim_problems=self._claim_feedback(state),
         )
         analysis, step = await self._ask("analyse", prompt, Analysis, reasoning=True)
         update: State = {
@@ -248,7 +250,8 @@ class StrategistGraph:
             self._results(state),
             claims,
             ungrounded=self._feedback(state),
-            previous=state.get("previous", "") if self._feedback(state) else "",
+            previous=state.get("previous", "") if self._revising(state) else "",
+            claim_problems=self._claim_feedback(state),
         )
         draft, step = await self._ask("answer", prompt, Draft, system=self._answer_system)
         draft = self._with_claims(draft, state)
@@ -258,16 +261,28 @@ class StrategistGraph:
     async def _verify(self, state: State) -> State:
         """Check every number in the draft; no model call."""
         draft = state["draft"]
+        claims, problems = claim_types.check(
+            draft.claims, [(c.name, c.type) for c in state.get("claims", [])]
+        )
+        draft = draft.model_copy(update={"claims": claims})
         checked = grounding.check(
             draft.text, state.get("tool_calls", []), question=state["question"], claims=draft.claims
         )
-        update: State = {"ungrounded": checked.ungrounded_raw, "revise": False}
-        if checked.grounded:
+        update: State = {
+            "draft": draft,
+            "ungrounded": checked.ungrounded_raw,
+            "claim_problems": problems,
+            "revise": False,
+        }
+        if checked.grounded and not problems:
             return update
         revisions = state.get("revisions", 0)
         if revisions < self._limits.max_revisions:
             log.info(
-                "answer sent back for revision", revision=revisions + 1, ungrounded=checked.ungrounded_raw
+                "answer sent back for revision",
+                revision=revisions + 1,
+                ungrounded=checked.ungrounded_raw,
+                claim_problems=problems,
             )
             return {
                 **update,
@@ -277,7 +292,12 @@ class StrategistGraph:
                 "enough": False,
                 "pending": [],
             }
-        log.warning("answer has ungrounded numbers", revisions=revisions, ungrounded=checked.ungrounded_raw)
+        log.warning(
+            "answer kept with problems",
+            revisions=revisions,
+            ungrounded=checked.ungrounded_raw,
+            claim_problems=problems,
+        )
         return update
 
     # --- routing -------------------------------------------------------------------------------
@@ -363,6 +383,13 @@ class StrategistGraph:
     def _feedback(self, state: State) -> list[str]:
         """The previous draft's ungrounded numbers, while a revision is under way."""
         return state.get("ungrounded", []) if state.get("previous") else []
+
+    def _claim_feedback(self, state: State) -> list[str]:
+        """The previous draft's claims of the wrong kind, while a revision is under way."""
+        return state.get("claim_problems", []) if state.get("previous") else []
+
+    def _revising(self, state: State) -> bool:
+        return bool(self._feedback(state) or self._claim_feedback(state))
 
     def _results(self, state: State) -> str:
         calls = state.get("calls", [])

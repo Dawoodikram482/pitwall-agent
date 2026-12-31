@@ -30,6 +30,9 @@ Rules:
    position, and repeat its notes. It is a model, not a fact: say so.
 5. Name drivers by their three-letter code (VER, LEC). If the data cannot answer something,
    say so instead of guessing.
+6. Safety cars, virtual safety cars and red flags: when one started and ended comes from
+   get_results (safety_car_periods: kind, start_lap, end_lap). The per-lap safety_car marks
+   in gap_history show the laps affected, not the period.
 """
 
 SYSTEM = """\
@@ -100,6 +103,7 @@ def analyse(
     ungrounded: Sequence[str] = (),
     claims: Sequence[ClaimSpec] = (),
     previous: str = "",
+    claim_problems: Sequence[str] = (),
 ) -> str:
     """After a round of tool calls: findings so far, and whether to gather more.
 
@@ -115,11 +119,11 @@ def analyse(
         else f"If something is still missing, set enough to false and give the next calls "
         f"(at most {calls_left}; never repeat a call above; fix any call that failed)."
     )
-    rejected = f"Your previous answer:\n{previous}\n\n" if previous and ungrounded else ""
+    rejected = f"Your previous answer:\n{previous}\n\n" if previous and (ungrounded or claim_problems) else ""
     return (
         f"Question: {question}\n"
         f"Approach: {approach}\n\n"
-        f"{rejected}{_rejected(ungrounded, fetch=True)}"
+        f"{rejected}{_rejected(ungrounded, fetch=True, claim_problems=claim_problems)}"
         f"Tool results so far (round {round_number} of {max_rounds}):\n{results}\n\n"
         "List the findings that answer the question, each with its exact numbers from the results. "
         f"Set enough to true when they answer the whole question. {more}\n"
@@ -137,6 +141,7 @@ def answer(
     *,
     ungrounded: Sequence[str] = (),
     previous: str = "",
+    claim_problems: Sequence[str] = (),
 ) -> str:
     """The final step: write the answer and the requested claims.
 
@@ -144,9 +149,8 @@ def answer(
     no result contains.
     """
     listed = "\n".join(f"- {f}" for f in findings) or "- (none)"
-    revision = (
-        f"Your previous answer:\n{previous}\n\n{_rejected(ungrounded, fetch=False)}" if ungrounded else ""
-    )
+    why = _rejected(ungrounded, fetch=False, claim_problems=claim_problems)
+    revision = f"Your previous answer:\n{previous}\n\n{why}" if ungrounded or claim_problems else ""
     return (
         f"Question: {question}\n\n"
         f"{revision}"
@@ -171,18 +175,27 @@ def results_block(calls: Sequence[tuple[PlannedCall, str]]) -> str:
     )
 
 
-def _rejected(ungrounded: Sequence[str], *, fetch: bool) -> str:
+def _rejected(ungrounded: Sequence[str], *, fetch: bool, claim_problems: Sequence[str] = ()) -> str:
     """Why the previous answer was sent back, and what to do about it."""
-    if not ungrounded:
-        return ""
-    listed = ", ".join(ungrounded)
-    todo = (
-        "If a tool can provide them, ask for those calls; otherwise set enough to true."
-        if fetch
-        else "Rewrite the answer: use the numbers exactly as the results give them (rounding is fine), "
-        "or leave those numbers out. Do not calculate new ones."
-    )
-    return f"A previous answer was rejected: these numbers are not in any tool result: {listed}. {todo}\n\n"
+    parts: list[str] = []
+    if ungrounded:
+        todo = (
+            "If a tool can provide them, ask for those calls; otherwise set enough to true."
+            if fetch
+            else "Rewrite the answer: use the numbers exactly as the results give them (rounding is fine), "
+            "or leave those numbers out. Do not calculate new ones."
+        )
+        listed = ", ".join(ungrounded)
+        parts.append(
+            f"A previous answer was rejected: these numbers are not in any tool result: {listed}. {todo}"
+        )
+    if claim_problems:
+        parts.append(
+            "These claims have the wrong kind of value: "
+            + "; ".join(claim_problems)
+            + ". Fill each claim with the value it asks for, taken from the results."
+        )
+    return "\n".join(parts) + "\n\n" if parts else ""
 
 
 def _args(call: PlannedCall) -> str:
@@ -192,7 +205,7 @@ def _args(call: PlannedCall) -> str:
 def _claims(claims: Sequence[ClaimSpec], *, final: bool = False) -> str:
     if not claims:
         return 'Set "claims" to {}.' if final else ""
-    listed = "\n".join(f"- {c.name}: {c.description}" for c in claims)
+    listed = "\n".join(f"- {c.name}{f' ({c.type})' if c.type else ''}: {c.description}" for c in claims)
     if not final:
         return f"The answer must also state these values:\n{listed}"
     return (

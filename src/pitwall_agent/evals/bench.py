@@ -27,7 +27,7 @@ from agent_core.llm import LLMError, NoProvidersConfiguredError
 
 from pitwall_agent.config import Settings
 from pitwall_agent.evals.answer_key import ANSWERS, QUESTIONS, load_key, load_questions
-from pitwall_agent.evals.schema import AgentAnswer, AnswerKey, Question, QuestionSet
+from pitwall_agent.evals.schema import AgentAnswer, AnswerKey, Question, QuestionSet, claim_specs
 from pitwall_agent.evals.scoring import score
 from pitwall_agent.mcp_client import ServerStartError, first_error
 from pitwall_agent.strategist import ClaimSpec, StrategistAnswer, open_strategist
@@ -101,7 +101,7 @@ async def bench(strategist: Answers, questions: Sequence[Question], key: AnswerK
     """Ask each question in turn; a failed question is recorded, not fatal."""
     runs = []
     for question in questions:
-        claims = [ClaimSpec(name=f.name, description=f.description) for f in question.facts]
+        claims = claim_specs(question, key.answers[question.id])
         started = time.perf_counter()
         try:
             answer = await strategist.ask(question.question, claims)

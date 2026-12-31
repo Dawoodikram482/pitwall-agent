@@ -1,6 +1,6 @@
 [project]
 name = "pitwall-agent"
-version = "0.7.2"
+version = "0.8.0"
 description = "Pit Wall: the AI race strategist agent, its evaluations and debriefs"
 readme = "README.md"
 license = "MIT"

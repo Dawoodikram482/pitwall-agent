@@ -6,6 +6,23 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-31
+
+### Added
+
+- Typed claims: `ClaimSpec.type` (`integer`, `number`, `text`, `list`, `boolean`), shown to
+  the model next to each claim. The verify step corrects values that only differ in form
+  (`"4"` to `4`, `"yes"` to `true`) and sends an answer whose claim cannot be the requested
+  kind back for revision, like an ungrounded number. Fixes R2's q06 (the text said 4th, the
+  claim said `HAM`). The evals type every claim from its answer-key value; API callers can
+  pass `type` with each claim.
+
+### Changed
+
+- Strategist rule 6: when a safety car, VSC or red flag started and ended comes from
+  `get_results`' `safety_car_periods`; the per-lap marks in `gap_history` show the laps
+  affected, not the period (R2's q25). Helps the debriefs' safety-car section too.
+
 ## [0.7.2] - 2026-12-31
 
 ### Added
